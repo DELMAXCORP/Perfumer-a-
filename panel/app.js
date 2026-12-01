@@ -124,6 +124,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     let solicitudesMedicion = [];
     let contactosMarketing = [];
     let filtroEstadoContactos = 'todos';
+    let prevStockBaseVenta = '';
     const aperturasEnProceso = new Set();
     let gruposAbiertosInventario = [];
     let carritoVenta = [];
@@ -2396,6 +2397,11 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function filtrarPerfumesVenta() {
       const ctx = contextoInventarioVenta();
       document.getElementById('grpTamano').classList.toggle('hidden', ctx.modo !== 'Decant');
+      document.getElementById('grpCostoAbierto')?.classList.toggle('hidden', ctx.modo !== 'Perfume Abierto');
+      if (ctx.modo !== 'Perfume Abierto') {
+        const campoCosto = document.getElementById('itemCostoAbierto');
+        if (campoCosto) campoCosto.value = '';
+      }
 
       inventarioVentaGrupos = agruparInventarioVenta(ctx);
       aplicarSeleccionInventarioVenta(ctx);
@@ -2456,10 +2462,49 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       return 1;
     }
 
+    // Costo del líquido que queda en un frasco abierto. Se calcula siempre desde
+    // el costo de compra de la botella y su capacidad original, no desde el precio
+    // de venta, para que el margen no dependa de la utilidad que se le ponga.
+    function costoFrascoAbierto(producto, mlVendido) {
+      const capacidad = Math.max(1, parseInt(producto?.tamano) || 100);
+      const ml = Math.max(0, Number(mlVendido) || 0);
+      return (Math.max(0, Number(producto?.precio) || 0) / capacidad) * ml;
+    }
+
+    function infoCostoFrascoAbierto(perfume) {
+      const mlDisponibles = Number(perfume?.ml_restantes ?? (perfume?.stock * (parseInt(perfume?.tamano) || 100))) || 0;
+      const mlEnDecants = carritoVenta.filter(i => i.tipo === 'Decant' && String(i.producto_id) === String(perfume?.id))
+        .reduce((suma, i) => suma + (parseInt(i.tamano) || 3) * Number(i.cantidad || 0), 0);
+      const mlVender = Math.max(0, mlDisponibles - mlEnDecants);
+      const valorManual = String(document.getElementById('itemCostoAbierto')?.value ?? '').trim();
+      const costo = valorManual ? Math.max(0, Number(valorManual) || 0) : costoFrascoAbierto(perfume, mlVender);
+      if (!valorManual) {
+        const campoCosto = document.getElementById('itemCostoAbierto');
+        if (campoCosto) campoCosto.value = costo.toFixed(2);
+      }
+      const precio = parseFloat(document.getElementById('itemPrecio')?.value);
+      const margen = Number.isFinite(precio)
+        ? ` | Margen: S/ ${(precio - costo).toFixed(2)}${precio - costo < 0 ? ' ⚠️' : ''}`
+        : '';
+      return ` | Costo del líquido: S/ ${costo.toFixed(2)} | Mínimo sin pérdida: S/ ${costo.toFixed(2)}${margen}`;
+    }
+
+    function actualizarMargenVistaPrevia() {
+      const destino = document.getElementById('prevStock');
+      if (!destino || !prevStockBaseVenta) return;
+      const perfume = listaProductos.find(p => p.id == document.getElementById('itemPerfume').value);
+      const tipo = document.getElementById('itemTipo').value;
+      destino.innerText = prevStockBaseVenta + (tipo === 'Perfume Abierto' && perfume ? infoCostoFrascoAbierto(perfume) : '');
+    }
+
     function recalcularCostoDecant(item, catalogo = listaProductos) {
       const perfume = catalogo.find(p => String(p.id) === String(item.producto_id)) ||
         catalogo.find(p => p.nombre?.toLowerCase() === (item.nombre || '').toLowerCase());
       if (!perfume) return Math.max(0, Number(item.costo_unitario) || 0);
+      if (item.tipo === 'Perfume Abierto') {
+        const ml = Number(item.ml_vendido) || parseInt(item.tamano) || 0;
+        return costoFrascoAbierto(perfume, ml);
+      }
       const ml = parseInt(item.tamano) || 3;
       const mlBase = parseInt(perfume.tamano) || 100;
       const costoLiquido = (Math.max(0, Number(perfume.precio) || 0) / mlBase) * ml;
@@ -2543,7 +2588,13 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         const stockLabel = tipoVenta === 'Decant' || tipoVenta === 'Perfume Abierto'
           ? `${Number(perfume.ml_restantes ?? (perfume.stock * (parseInt(perfume.tamano) || 100))).toFixed(1)} ml restantes · ${perfume.ubicacion_stock || 'Tienda Local'}`
           : `${perfume.stock} ${Number(perfume.stock) === 1 ? 'unidad' : 'unidades'} en ${perfume.ubicacion_stock || 'Tienda Local'}`;
-        document.getElementById('prevStock').innerText = `Stock disponible: ${stockLabel} | PVP Sugerido: S/ ${precioAuto.toFixed(2)}`;
+        const base = `Stock disponible: ${stockLabel} | PVP Sugerido: S/ ${precioAuto.toFixed(2)}`;
+        prevStockBaseVenta = base;
+        let infoCosto = '';
+        if (tipoVenta === 'Perfume Abierto') {
+          infoCosto = infoCostoFrascoAbierto(perfume);
+        }
+        document.getElementById('prevStock').innerText = base + infoCosto;
         document.getElementById('prevImg').src = perfume.imagen_url || IMG_DEFAULT;
         cardPreview.classList.remove('hidden');
 
@@ -2807,12 +2858,27 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }
 
       let costoUnitarioFinal = 0;
+      let costoPersonalizadoAbierto = null;
+
+      if (tipoVenta === 'Perfume Abierto') {
+        const valorCosto = String(document.getElementById('itemCostoAbierto')?.value ?? '').trim();
+        if (valorCosto) {
+          const costo = Number(valorCosto);
+          if (!Number.isFinite(costo) || costo < 0) return alert('Ingresa un costo válido para el frasco abierto (0 o más).');
+          costoPersonalizadoAbierto = costo;
+        }
+      }
 
       if (tipoVenta === 'Perfume Sellado') {
         costoUnitarioFinal = parseFloat(perfumeObj.precio || 0);
       } else if (tipoVenta === 'Perfume Abierto') {
-        const mlBase = parseInt(perfumeObj.tamano) || 100;
-        costoUnitarioFinal = (parseFloat(perfumeObj.precio || 0) / mlBase) * mlFrascoAbiertoVendido;
+        // El costo por defecto es el de los ml que quedan. Si el negocio ya
+        // recuperó parte del costo con decants, puede poner aquí el costo real.
+        costoUnitarioFinal = costoPersonalizadoAbierto !== null
+          ? costoPersonalizadoAbierto
+          : costoFrascoAbierto(perfumeObj, mlFrascoAbiertoVendido);
+        const margen = precioVentaCobrado - costoUnitarioFinal;
+        if (margen < 0 && !confirm(`⚠️ Este frasco se venderá con pérdida.\n\n${perfumeObj.nombre}\nML vendidos: ${mlFrascoAbiertoVendido.toFixed(1)}\nPrecio cobrado: S/ ${precioVentaCobrado.toFixed(2)}\nCosto del líquido: S/ ${costoUnitarioFinal.toFixed(2)}\nMargen: S/ ${margen.toFixed(2)}\n\nPara no perder, cobra al menos S/ ${costoUnitarioFinal.toFixed(2)} (faltan S/ ${Math.abs(margen).toFixed(2)}).\n\n¿Deseas registrar la venta de todos modos?`)) return;
       } else if (tipoVenta === 'Decant Vacío') {
         costoUnitarioFinal = obtenerCostoUnitarioEnvase(perfumeObj.tamano);
       } else {
@@ -2840,7 +2906,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         subtotal: cantidad * precioVentaCobrado,
         costo_total: cantidad * costoUnitarioFinal,
         imagen_url: perfumeObj.imagen_url,
-        es_regalo: false
+        es_regalo: false,
+        ...(tipoVenta === 'Perfume Abierto' && costoPersonalizadoAbierto !== null ? { costo_es_personalizado: true } : {})
       };
       if (tipoVenta === 'Decant' || tipoVenta === 'Perfume Abierto') item.ubicacion_stock = perfumeObj.ubicacion_stock || 'Tienda Local';
 
@@ -3035,7 +3102,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
               <img width="36" height="36" src="${datos.thumbnail(item.imagen_url) || IMG_DEFAULT}" style="width:36px; height:36px; object-fit:cover; border-radius:5px; border:1px solid var(--border);" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
               <div>
                 <strong>${item.cantidad}x ${item.nombre}</strong> <span class="badge ${item.es_regalo ? 'badge-gift' : ''}">${item.es_regalo ? '🎁 GRATIS' : `${item.tipo} - ${item.tamano}`}</span><br>
-                <span style="color:var(--muted); font-size:0.75rem;">Cobrado: S/ ${item.precio_unitario.toFixed(2)} | Costo Estimado: S/ ${item.costo_unitario.toFixed(2)}</span>
+                <span style="color:var(--muted); font-size:0.75rem;">Cobrado: S/ ${item.precio_unitario.toFixed(2)} | ${item.tipo === 'Perfume Abierto' ? `Mínimo sin pérdida: S/ ${item.costo_unitario.toFixed(2)} | Margen: S/ ${(item.precio_unitario - item.costo_unitario).toFixed(2)}` : `Costo Estimado: S/ ${item.costo_unitario.toFixed(2)}`}</span>
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
@@ -3510,23 +3577,25 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
               cUnit = obtenerCostoUnitarioEnvase(item.tamano, catalogo);
             }
             
-            if (item.tipo !== 'Decant Vacío' && (cUnit === 0 || cUnit >= pUnit)) {
+            if (item.tipo === 'Perfume Abierto') {
+              // Si el costo se ajustó a mano en esa venta, se respeta. Si no, se
+              // recalcula con el costo vigente del frasco y los ml vendidos, para
+              // que una corrección de costo actualice también el historial.
+              if (!item.costo_es_personalizado) {
+                const prodObj = catalogo.find(p => String(p.id) === String(item.producto_id)) ||
+                                catalogo.find(p => String(p.nombre || '').toLowerCase() === String(item.nombre || '').toLowerCase());
+                if (prodObj) cUnit = costoFrascoAbierto(prodObj, Number(item.ml_vendido) || parseInt(item.tamano) || 0);
+              }
+            } else if (item.tipo !== 'Decant Vacío' && (cUnit === 0 || cUnit >= pUnit)) {
               const prodObj = catalogo.find(p => p.id === item.producto_id) || 
                               catalogo.find(p => p.nombre.toLowerCase() === (item.nombre || '').toLowerCase());
               
               if (prodObj) {
                 const precioBotella = parseFloat(prodObj.precio || 0);
-                const mlBotellaBase = parseInt(prodObj.tamano) || 100;
-
-                if (item.tipo === 'Decant') {
-                  cUnit = recalcularCostoDecant(item, catalogo);
-                } else {
-                  cUnit = precioBotella;
-                }
+                cUnit = item.tipo === 'Decant' ? recalcularCostoDecant(item, catalogo) : precioBotella;
               }
-
             }
-            costoTotalCalculado += cUnit * cant;
+            costoTotalCalculado += (Number.isFinite(cUnit) ? cUnit : 0) * cant;
           });
 
           ganNeta = montoVenta - costoTotalCalculado;
@@ -4342,10 +4411,14 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           let costoTotalDetalles = 0;
           v.detalles.forEach(item => {
             let cUnit = parseFloat(item.costo_unitario || 0);
-            if (cUnit === 0 && item.producto_id) {
-              const prod = listaProductos.find(p => p.id === item.producto_id);
+            if (item.tipo === 'Perfume Abierto' && !item.costo_es_personalizado) {
+              const prod = listaProductos.find(p => String(p.id) === String(item.producto_id));
+              if (prod) cUnit = costoFrascoAbierto(prod, Number(item.ml_vendido) || parseInt(item.tamano) || 0);
+            } else if (!Number.isFinite(cUnit) || cUnit === 0) {
+              const prod = listaProductos.find(p => String(p.id) === String(item.producto_id));
               if (prod) cUnit = parseFloat(prod.precio || 0);
             }
+            if (!Number.isFinite(cUnit)) cUnit = 0;
             costoTotalDetalles += cUnit * (parseInt(item.cantidad) || 1);
           });
           ganNeta = parseFloat(v.monto_total || 0) - costoTotalDetalles;

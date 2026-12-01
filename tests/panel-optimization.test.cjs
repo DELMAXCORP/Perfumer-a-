@@ -427,6 +427,53 @@ test('contactos marketing: el administrador exporta el listado a Excel', async (
   assert.equal(p.files.length, antes + 1);
 });
 
+test('frasco abierto: el costo usa los ml vendidos y permite corregirlo al vender', async () => {
+  const p = panel(); await p.run('cargarProductos()');
+  assert.equal(await p.run("costoFrascoAbierto({ precio: 150, tamano: '100ml' }, 95)"), 142.5);
+  assert.equal(await p.run("recalcularCostoDecant({ tipo: 'Perfume Abierto', producto_id: 2, tamano: '95.0ml restantes', ml_vendido: 95, costo_unitario: 999 })"), 95);
+  p.tables.productos[1].ml_restantes = 95;
+  p.run("listaProductos.find(x => x.id === 2).ml_restantes = 95");
+  p.run("document.getElementById('itemTipo').value = 'Perfume Abierto'; document.getElementById('itemPerfume').value = '2'; document.getElementById('itemCantidad').value = '1'; document.getElementById('itemPrecio').value = '135'; document.getElementById('itemCostoAbierto').value = '';");
+  await p.run('agregarAlCarrito()');
+  assert.equal(p.run('carritoVenta[0].costo_unitario'), 95);
+  assert.equal(p.run('carritoVenta[0].costo_total'), 95);
+  p.run("carritoVenta = []; document.getElementById('itemPrecio').value = '135'; document.getElementById('itemCostoAbierto').value = '80';");
+  await p.run('agregarAlCarrito()');
+  assert.equal(p.run('carritoVenta[0].costo_unitario'), 80);
+  assert.equal(p.run('carritoVenta[0].costo_es_personalizado'), true);
+});
+
+test('frasco abierto: el aviso indica el precio mínimo para no perder', async () => {
+  const p = panel(); await p.run('cargarProductos()');
+  p.tables.productos[1].ml_restantes = 95;
+  p.run("listaProductos.find(x => x.id === 2).ml_restantes = 95");
+  const mensajes = [];
+  p.sandbox.confirm = mensaje => { mensajes.push(mensaje); return true; };
+  p.run("document.getElementById('itemTipo').value = 'Perfume Abierto'; document.getElementById('itemPerfume').value = '2'; document.getElementById('itemCantidad').value = '1'; document.getElementById('itemPrecio').value = '80'; document.getElementById('itemCostoAbierto').value = '';");
+  await p.run('agregarAlCarrito()');
+  assert.match(mensajes.join('\n'), /Para no perder, cobra al menos S\/ 95\.00/);
+  assert.match(mensajes.join('\n'), /faltan S\/ 15\.00/);
+});
+
+test('historial estima el margen del frasco abierto sin cobrar la botella completa', async () => {
+  const p = panel(); await p.run('cargarProductos()');
+  p.tables.ventas.push({ id: 12, fecha: '2026-11-30T18:00:00Z', producto_nombre: 'Hawas', monto_total: 135,
+    detalles: [{ tipo: 'Perfume Abierto', producto_id: 2, nombre: 'Abierto', tamano: '95.0ml restantes', ml_vendido: 95, cantidad: 1, precio_unitario: 135, costo_unitario: 0 }] });
+  await p.run('cargarHistorial()');
+  const venta = p.run('listaVentasCache.find(v => v.id === 12)');
+  assert.equal(venta._gananciaCalculada, 40);
+});
+
+test('corregir el costo del frasco actualiza el margen histórico', async () => {
+  const p = panel(); await p.run('cargarProductos()');
+  p.tables.ventas.push({ id: 13, fecha: '2026-11-30T18:00:00Z', producto_nombre: 'Hawas', monto_total: 135,
+    detalles: [{ tipo: 'Perfume Abierto', producto_id: 2, nombre: 'Abierto', tamano: '95.0ml restantes', ml_vendido: 95, cantidad: 1, precio_unitario: 135, costo_unitario: 142.5 }] });
+  p.tables.productos[1].precio = 120;
+  await p.run('datos.privateCache.clear(); cargarProductos()');
+  await p.run('cargarHistorial()');
+  assert.equal(p.run('listaVentasCache.find(v => v.id === 13)._gananciaCalculada'), 21);
+});
+
 test('la venta libera el botón aunque la meta diaria o el borrador no respondan', async () => {
   const p = panel(); await p.run('cargarProductos()');
   p.run('comprobarMetaVentasDiaria=()=>new Promise(()=>{}); borrarBorradorVenta=()=>new Promise(()=>{});');
