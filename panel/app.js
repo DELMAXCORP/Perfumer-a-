@@ -118,6 +118,23 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
 
     const ADMIN_EMAILS = ['diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com'];
 
+    // null = puede entrar cualquier cuenta creada manualmente en Supabase.
+    // Si algún día quieres limitarlo, cambia null por una lista de correos.
+    const USUARIOS_PERMITIDOS = null;
+
+    function puedeEntrarAlPanel(usuario) {
+      if (!usuario || !usuario.email) return false;
+      if (!USUARIOS_PERMITIDOS) return true;
+      return USUARIOS_PERMITIDOS
+        .map(correo => correo.toLowerCase())
+        .includes(String(usuario.email).toLowerCase());
+    }
+
+    async function cerrarSesionNoAutorizada() {
+      try { await client.auth.signOut(); } catch { /* La sesión se limpia igual. */ }
+      alert('Esta cuenta no está autorizada para entrar al panel de ALPHA.');
+    }
+
     let usuarioActual = null;
     let cierresInventarioCache = [];
     let listaProductos = [];
@@ -377,12 +394,17 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     client.auth.getSession().then(({ data, error }) => {
       if (error) console.error('No se pudo recuperar la sesión:', error.message);
       if (data?.session?.user) {
+        if (!puedeEntrarAlPanel(data.session.user)) { void cerrarSesionNoAutorizada(); return; }
         usuarioActual = data.session.user;
         iniciarApp();
       }
     });
 
     client.auth.onAuthStateChange((event, session) => {
+      if (session?.user && !puedeEntrarAlPanel(session.user)) {
+        void cerrarSesionNoAutorizada();
+        return;
+      }
       if (session?.user && usuarioActual && session.user.id !== usuarioActual.id) {
         limpiarDatosPrivados(); usuarioActual = session.user;
         setTimeout(() => { void iniciarApp(); }, 0);
@@ -408,7 +430,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       
       const { data, error } = await client.auth.signInWithPassword({ email, password });
       if (error) alert('Error al ingresar: ' + error.message);
-      else {
+      else if (!puedeEntrarAlPanel(data.user)) {
+        await cerrarSesionNoAutorizada();
+      } else {
         usuarioActual = data.user;
         iniciarApp();
       }
@@ -474,6 +498,13 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         btnCrearProducto.classList.add('hidden');
       }
 
+      // Los reportes, el cierre de inventario y los contactos de clientes
+      // contienen costos, márgenes o datos personales: solo administradores.
+      for (const tab of ['cierre', 'historial', 'contactos']) {
+        const boton = document.querySelector('.nav-tabs [data-tab="' + tab + '"]');
+        if (boton) boton.classList.toggle('hidden', !esAdmin());
+      }
+
       await restaurarBorradorVenta();
       if (epochInicio !== datos.privateCache.epoch || !usuarioActual) return;
       renderizarCarrito();
@@ -501,6 +532,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function mostrarTab(tab) {
       const secciones = ['venta', 'stock', 'solicitudes', 'cierre', 'historial', 'asistencia', 'contactos'];
       if (!secciones.includes(tab)) return;
+      if (['cierre', 'historial', 'contactos'].includes(tab) && !esAdmin()) {
+        alert('Esta sección solo está disponible para administradores.');
+        return;
+      }
       tabActual = tab;
       if (tab === 'historial') cargarHistorial();
       if (tab === 'stock' || tab === 'venta') cargarProductos();
@@ -806,7 +841,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
             <div class="inventory-lot">
               <div class="inventory-lot-head">
                 <strong>${stockFila} ${stockFila === 1 ? 'envase' : 'envases'}</strong>
-                <span>Costo S/ ${Number(fila.precio || 0).toFixed(2)}</span>
+                ${admin ? `<span>Costo S/ ${Number(fila.precio || 0).toFixed(2)}</span>` : ''}
               </div>
               ${admin ? `<div class="inventory-lot-actions">
                 <button type="button" class="btn-add" onclick="sumarStockOLote(${fila.id})">➕ Añadir lote de envases</button>
@@ -820,7 +855,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           <div class="inventory-lot">
             <div class="inventory-lot-head">
               <strong>${stockFila} ${stockFila === 1 ? 'frasco sellado' : 'frascos sellados'}</strong>
-              <span>Costo S/ ${Number(fila.precio || 0).toFixed(2)}</span>
+              ${admin ? `<span>Costo S/ ${Number(fila.precio || 0).toFixed(2)}</span>` : ''}
             </div>
             ${admin ? `
               <p class="inventory-average-help">Registra la compra; el costo promedio se actualizará para el stock de esta ubicación.</p>
@@ -864,7 +899,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       contenido.innerHTML = `
         <div class="inventory-modal-head">
           <span class="inventory-modal-media">
-            <img src="${imagen}" alt="${escaparHTML(producto.nombre)}" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+            <img src="${escaparHTML(imagen)}" alt="${escaparHTML(producto.nombre)}" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
             ${estado.clave === 'ok' ? '' : `<span class="invc-badge ${estado.clave}">${estado.texto}</span>`}
           </span>
           <div class="inventory-modal-title">
@@ -1147,7 +1182,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           return `
             <button type="button" class="product-card inventory-product estado-${estado.clave}" onclick="abrirModalInventario('grupo', ${grupoIdx})" aria-label="Ver ${escaparHTML(p.nombre)} y administrar inventario. ${estado.texto}">
               <span class="invc-imagen">
-                <img width="360" height="360" class="inventory-card-image" src="${datos.thumbnail(p.imagen_url) || IMG_DEFAULT}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+                <img width="360" height="360" class="inventory-card-image" src="${escaparHTML(datos.thumbnail(p.imagen_url) || IMG_DEFAULT)}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
                 ${badge}
               </span>
               <span class="inventory-card-info">
@@ -1176,7 +1211,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         return `
           <button type="button" class="product-card inventory-product estado-${estado.clave}" onclick="abrirModalInventario('producto', ${p.id})" aria-label="Ver ${escaparHTML(p.nombre)} y administrar inventario. ${estado.texto}">
             <span class="invc-imagen">
-              <img width="360" height="360" class="inventory-card-image" src="${datos.thumbnail(p.imagen_url) || IMG_DEFAULT}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+              <img width="360" height="360" class="inventory-card-image" src="${escaparHTML(datos.thumbnail(p.imagen_url) || IMG_DEFAULT)}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
               ${badge}
             </span>
             <span class="inventory-card-info">
@@ -2397,7 +2432,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function filtrarPerfumesVenta() {
       const ctx = contextoInventarioVenta();
       document.getElementById('grpTamano').classList.toggle('hidden', ctx.modo !== 'Decant');
-      document.getElementById('grpCostoAbierto')?.classList.toggle('hidden', ctx.modo !== 'Perfume Abierto');
+      document.getElementById('grpCostoAbierto')?.classList.toggle('hidden', ctx.modo !== 'Perfume Abierto' || !esAdmin());
       if (ctx.modo !== 'Perfume Abierto') {
         const campoCosto = document.getElementById('itemCostoAbierto');
         if (campoCosto) campoCosto.value = '';
@@ -2472,6 +2507,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     }
 
     function infoCostoFrascoAbierto(perfume) {
+      if (!esAdmin()) return '';
       const mlDisponibles = Number(perfume?.ml_restantes ?? (perfume?.stock * (parseInt(perfume?.tamano) || 100))) || 0;
       const mlEnDecants = carritoVenta.filter(i => i.tipo === 'Decant' && String(i.producto_id) === String(perfume?.id))
         .reduce((suma, i) => suma + (parseInt(i.tamano) || 3) * Number(i.cantidad || 0), 0);
@@ -2612,9 +2648,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       document.getElementById('modalQRYape').classList.add('hidden');
     }
 
-    // QR de la tienda online: se genera en vivo con la librería qrcode (CDN),
-    // sin depender de imágenes guardadas en assets.
-    const URL_TIENDA_ONLINE = 'https://alpha-store-6qk.pages.dev';
+    // QR de la tienda online: apunta al mismo sitio donde está publicado el panel
+    // (Cloudflare Pages o GitHub Pages), sin una URL fija.
+    const URL_TIENDA_ONLINE = new URL('../index.html', window.location.href).href;
 
     function abrirModalQRTienda() {
       document.getElementById('modalQRTienda').classList.remove('hidden');
@@ -2878,7 +2914,12 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           ? costoPersonalizadoAbierto
           : costoFrascoAbierto(perfumeObj, mlFrascoAbiertoVendido);
         const margen = precioVentaCobrado - costoUnitarioFinal;
-        if (margen < 0 && !confirm(`⚠️ Este frasco se venderá con pérdida.\n\n${perfumeObj.nombre}\nML vendidos: ${mlFrascoAbiertoVendido.toFixed(1)}\nPrecio cobrado: S/ ${precioVentaCobrado.toFixed(2)}\nCosto del líquido: S/ ${costoUnitarioFinal.toFixed(2)}\nMargen: S/ ${margen.toFixed(2)}\n\nPara no perder, cobra al menos S/ ${costoUnitarioFinal.toFixed(2)} (faltan S/ ${Math.abs(margen).toFixed(2)}).\n\n¿Deseas registrar la venta de todos modos?`)) return;
+        if (margen < 0) {
+          const mensaje = esAdmin()
+            ? `⚠️ Este frasco se venderá con pérdida.\n\n${perfumeObj.nombre}\nML vendidos: ${mlFrascoAbiertoVendido.toFixed(1)}\nPrecio cobrado: S/ ${precioVentaCobrado.toFixed(2)}\nCosto del líquido: S/ ${costoUnitarioFinal.toFixed(2)}\nMargen: S/ ${margen.toFixed(2)}\n\nPara no perder, cobra al menos S/ ${costoUnitarioFinal.toFixed(2)} (faltan S/ ${Math.abs(margen).toFixed(2)}).\n\n¿Deseas registrar la venta de todos modos?`
+            : `⚠️ El precio ingresado está por debajo del mínimo permitido.\n\n${perfumeObj.nombre}\nPrecio cobrado: S/ ${precioVentaCobrado.toFixed(2)}\n\n¿Deseas registrar la venta de todos modos?`;
+          if (!confirm(mensaje)) return;
+        }
       } else if (tipoVenta === 'Decant Vacío') {
         costoUnitarioFinal = obtenerCostoUnitarioEnvase(perfumeObj.tamano);
       } else {
@@ -2950,7 +2991,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (!perfumesRegaloFiltrados.length) {
         selectRegalo.innerHTML = '<option value="">-- Sin perfumes disponibles --</option>';
       } else {
-        selectRegalo.innerHTML = perfumesRegaloFiltrados.map(p => `<option value="${p.id}">${p.nombre} [${p.tamano || '100ml'}] (Stock: ${p.stock})</option>`).join('');
+        selectRegalo.innerHTML = perfumesRegaloFiltrados.map(p => `<option value="${escaparHTML(p.id)}">${escaparHTML(p.nombre)} [${escaparHTML(p.tamano || '100ml')}] (Stock: ${escaparHTML(p.stock)})</option>`).join('');
       }
 
       mostrarPreviewRegaloModal();
@@ -2971,11 +3012,18 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (perfume) {
         document.getElementById('nombreRegaloPreview').innerText = `${perfume.nombre} (Regalo Decant ${tamano})`;
         document.getElementById('stockRegaloPreview').innerText = `Stock disponible: ${perfume.stock} frascos`;
-        const mlRegalo = parseInt(tamano, 10) || 3;
-        const mlBase = parseInt(perfume.tamano) || 100;
-        const costoLiquido = (Number(perfume.precio) || 0) / mlBase * mlRegalo;
-        const costoEnvase = obtenerCostoUnitarioEnvase(tamano);
-        document.getElementById('costoRegaloPreview').innerText = `Costo estimado: S/ ${(costoLiquido + costoEnvase).toFixed(2)} (líquido S/ ${costoLiquido.toFixed(2)} + envase S/ ${costoEnvase.toFixed(2)})`;
+        const costoRegaloPreview = document.getElementById('costoRegaloPreview');
+        if (esAdmin()) {
+          const mlRegalo = parseInt(tamano, 10) || 3;
+          const mlBase = parseInt(perfume.tamano) || 100;
+          const costoLiquido = (Number(perfume.precio) || 0) / mlBase * mlRegalo;
+          const costoEnvase = obtenerCostoUnitarioEnvase(tamano);
+          costoRegaloPreview.innerText = `Costo estimado: S/ ${(costoLiquido + costoEnvase).toFixed(2)} (líquido S/ ${costoLiquido.toFixed(2)} + envase S/ ${costoEnvase.toFixed(2)})`;
+          costoRegaloPreview.classList.remove('hidden');
+        } else {
+          costoRegaloPreview.innerText = '';
+          costoRegaloPreview.classList.add('hidden');
+        }
         document.getElementById('imgRegaloPreview').src = perfume.imagen_url || IMG_DEFAULT;
         cardPreview.classList.remove('hidden');
       } else {
@@ -3099,10 +3147,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         return `
           <div class="cart-item">
             <div style="display:flex; align-items:center; gap:10px;">
-              <img width="36" height="36" src="${datos.thumbnail(item.imagen_url) || IMG_DEFAULT}" style="width:36px; height:36px; object-fit:cover; border-radius:5px; border:1px solid var(--border);" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+              <img width="36" height="36" src="${escaparHTML(datos.thumbnail(item.imagen_url) || IMG_DEFAULT)}" style="width:36px; height:36px; object-fit:cover; border-radius:5px; border:1px solid var(--border);" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
               <div>
-                <strong>${item.cantidad}x ${item.nombre}</strong> <span class="badge ${item.es_regalo ? 'badge-gift' : ''}">${item.es_regalo ? '🎁 GRATIS' : `${item.tipo} - ${item.tamano}`}</span><br>
-                <span style="color:var(--muted); font-size:0.75rem;">Cobrado: S/ ${item.precio_unitario.toFixed(2)} | ${item.tipo === 'Perfume Abierto' ? `Mínimo sin pérdida: S/ ${item.costo_unitario.toFixed(2)} | Margen: S/ ${(item.precio_unitario - item.costo_unitario).toFixed(2)}` : `Costo Estimado: S/ ${item.costo_unitario.toFixed(2)}`}</span>
+                <strong>${escaparHTML(item.cantidad)}x ${escaparHTML(item.nombre)}</strong> <span class="badge ${item.es_regalo ? 'badge-gift' : ''}">${item.es_regalo ? '🎁 GRATIS' : `${escaparHTML(item.tipo)} - ${escaparHTML(item.tamano)}`}</span><br>
+                <span style="color:var(--muted); font-size:0.75rem;">${esAdmin() ? `Cobrado: S/ ${item.precio_unitario.toFixed(2)} | ${item.tipo === 'Perfume Abierto' ? `Mínimo sin pérdida: S/ ${item.costo_unitario.toFixed(2)} | Margen: S/ ${(item.precio_unitario - item.costo_unitario).toFixed(2)}` : `Costo Estimado: S/ ${item.costo_unitario.toFixed(2)}`}` : `Precio unitario: S/ ${item.precio_unitario.toFixed(2)}`}</span>
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
@@ -3511,7 +3559,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }));
       if (resumenMasVendidos) {
         const mejores = [...conteoProductos.values()].sort((a, b) => b.unidades - a.unidades).slice(0, 10);
-        resumenMasVendidos.innerHTML = `<h4 style="margin:0 0 8px;color:var(--gold-light)">🏆 Más vendidos en el período</h4>${mejores.length ? mejores.map((p, i) => `<p style="margin:5px 0">${i + 1}. ${p.nombre} · ${p.tipo}: <strong>${p.unidades} vendidos</strong></p>`).join('') : '<p class="empty-msg">Aún no hay detalle de productos para este período.</p>'}`;
+        resumenMasVendidos.innerHTML = `<h4 style="margin:0 0 8px;color:var(--gold-light)">🏆 Más vendidos en el período</h4>${mejores.length ? mejores.map((p, i) => `<p style="margin:5px 0">${i + 1}. ${escaparHTML(p.nombre)} · ${escaparHTML(p.tipo)}: <strong>${p.unidades} vendidos</strong></p>`).join('') : '<p class="empty-msg">Aún no hay detalle de productos para este período.</p>'}`;
       }
       
       const contenedor = document.getElementById('listaVentas');

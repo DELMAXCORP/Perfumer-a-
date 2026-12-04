@@ -35,13 +35,28 @@ Las marcas, categorías y notas olfativas investigadas se mantienen en `product-
 
 ## Contactos para marketing
 
-La tienda recoge nombre y celular del cliente antes de enviar el pedido por WhatsApp. El contacto se crea como **pendiente** en la tabla `contactos` (ver `database/contactos-marketing.sql`). Solo los contactos con estado **exitosa** deben usarse para envíos de recordatorios, promociones, combos o nuevos ingresos.
+La tienda recoge nombre y celular del cliente antes de enviar el pedido por WhatsApp. El contacto se crea como **pendiente** en la tabla `contactos`. Solo los contactos con estado **exitosa** deben usarse para envíos de recordatorios, promociones, combos o nuevos ingresos.
 
 Para marcar una venta como exitosa:
-- Ejecuta `database/contactos-marketing.sql` en Supabase (una sola vez).
+- Ejecuta el SQL de contactos en Supabase (una sola vez).
 - Abre `panel/index.html`, inicia sesión con tu cuenta de Supabase y ve a la pestaña "📱 Contactos Marketing".
 - Pulsa "Marcar exitosa" en el contacto correspondiente. Solo esos contactos se usarán para marketing.
 
-La clave del panel es solo una barrera del lado del cliente; para producción conviene usar Supabase Auth.
+El panel usa **Supabase Auth** (correo y contraseña). La seguridad real no depende de ocultar el panel, sino de las políticas RLS de Supabase: la clave `anon` es pública por diseño y solo debe permitir leer la vista `catalogo_publico` y registrarse en `contactos`.
 
 Sirve la carpeta con cualquier servidor HTTP estático y abre `index.html`. `catalogo.html` conserva compatibilidad con enlaces antiguos y redirige a la colección nueva.
+
+## Estructura publicada y seguridad
+
+Solo se publican los archivos necesarios para la tienda (`index.html`, `app.js`, estilos, módulos compartidos y `assets/`) y el panel (`panel/`). Los scripts SQL, las pruebas y la documentación interna se guardan **fuera de esta carpeta**, para que no se suban por accidente a GitHub Pages.
+
+Antes de publicar, revisa en Supabase:
+
+1. **Desactiva el registro público** (Authentication → Providers → Email → “Allow new users to sign up”) y crea las cuentas de trabajadores manualmente desde Authentication → Users.
+2. Ejecuta `01-bloquear-anonimo.sql` (guardado fuera del proyecto, en el Escritorio, carpeta `ALPHA-SQL`) en el SQL Editor. Ese script bloquea todo el acceso anónimo, deja solo la lectura de `catalogo_publico` y el INSERT en `contactos`, y protege los precios del producto para que solo un administrador los cambie.
+3. Usa **Supabase Auth** para el panel y exige contraseñas fuertes; activa MFA para los administradores si está disponible.
+4. Verifica que RLS esté activo en todas las tablas y que las políticas de escritura comprueben el rol o correo del administrador, no solo `authenticated`.
+5. La tabla `contactos` debe permitir **solo INSERT anónimo**; nunca SELECT, UPDATE ni DELETE para `anon`.
+6. No publiques claves `service_role`, archivos `.env`, respaldos ni capturas con datos reales.
+
+En el panel, las cuentas que no están en `ADMIN_EMAILS` solo ven las pestañas **Vender**, **Inventario**, **Solicitudes** y **Asistencia**. Las pestañas de historial, cierre de caja y contactos, y los costos/márgenes, quedan ocultos para ellas.
