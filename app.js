@@ -140,7 +140,7 @@
 
   function formatMoney(value) {
     const price = numericPrice(value);
-    return price === null ? 'Precio pendiente' : `S/ ${price.toFixed(2)}`;
+    return price === null ? 'Por consultar' : `S/ ${price.toFixed(2)}`;
   }
 
   function defaultDecantPrice(name, size) {
@@ -154,7 +154,7 @@
     return {
       brand: saved.brand || 'Marca pendiente de confirmar',
       category: ['arabes', 'disenador'].includes(saved.category) ? saved.category : 'sin-clasificar',
-      description: saved.description || 'Descripción del producto pendiente de confirmar.',
+      description: saved.description || 'Descripción por confirmar.',
       notes: saved.notes || null,
       use: Array.isArray(saved.use) ? saved.use : [],
       gender: PRODUCT_GENDER[normalize(name)] || saved.gender || 'unisex',
@@ -233,8 +233,8 @@
       arabes: 'Perfume árabe',
       disenador: 'De diseñador',
       decants: 'Decant',
-      'sin-clasificar': 'Categoría pendiente'
-    })[category] || 'Categoría pendiente';
+      'sin-clasificar': 'Sin clasificar'
+    })[category] || 'Sin clasificar';
   }
 
   // Etiqueta del público al que apunta la fragancia (hombre, mujer, unisex).
@@ -393,7 +393,8 @@
     const media = document.createElement('button');
     media.type = 'button';
     media.className = `product-media${product.presentation === 'decant' ? ' decant-media' : ''}`;
-    media.setAttribute('aria-label', `Ver ficha de ${product.name}, ${product.presentationLabel} ${product.size}`);
+    const mediaSize = /pendiente/i.test(String(product.size)) ? '' : product.size;
+    media.setAttribute('aria-label', `Ver ficha de ${product.name}, ${product.presentationLabel}${mediaSize ? ` ${mediaSize}` : ''}`);
 
     const badge = document.createElement('span');
     badge.className = 'product-badge';
@@ -457,7 +458,34 @@
     title.textContent = product.name;
     const meta = document.createElement('p');
     meta.className = 'product-meta';
-    meta.textContent = [product.brand !== 'Marca pendiente de confirmar' ? product.brand : '', product.presentationLabel, product.size].filter(Boolean).join(' · ');
+    const brand = product.brand && product.brand !== 'Marca pendiente de confirmar' ? product.brand : '';
+    const sizeLabel = /pendiente/i.test(String(product.size)) ? '' : product.size;
+    meta.textContent = [brand, sizeLabel].filter(Boolean).join(' · ');
+    const price = document.createElement('p');
+    price.className = 'product-price';
+    price.textContent = formatMoney(product.price);
+    const availability = document.createElement('p');
+    availability.className = `product-status${product.available ? '' : ' decant-only'}`;
+    availability.textContent = product.available ? 'Disponible' : 'Solo en decants';
+    const actions = document.createElement('div');
+    actions.className = 'card-actions';
+    const addButton = document.createElement('button');
+    addButton.type = 'button';
+    addButton.className = 'button button-primary';
+    const canBuy = product.available && product.price !== null;
+    if (canBuy) {
+      addButton.textContent = 'Añadir al carrito';
+      addButton.addEventListener('click', () => addToCart(product, 1));
+    } else {
+      addButton.textContent = product.price === null ? 'Consultar precio' : 'Ver decants';
+      addButton.addEventListener('click', () => openProduct(product.id));
+    }
+    const detailButton = document.createElement('button');
+    detailButton.type = 'button';
+    detailButton.className = 'card-link';
+    detailButton.textContent = 'Ver detalles →';
+    detailButton.addEventListener('click', () => openProduct(product.id));
+    actions.append(addButton, detailButton);
     const cardNotes = document.createElement('p');
     cardNotes.className = 'card-notes';
     if (product.notes) {
@@ -465,7 +493,7 @@
       heading.textContent = 'Notas de salida: ';
       cardNotes.append(heading, document.createTextNode(product.notes.top));
     } else {
-      cardNotes.textContent = 'Notas olfativas pendientes de confirmar.';
+      cardNotes.textContent = 'Notas olfativas por confirmar.';
     }
     const cardUsage = document.createElement('p');
     cardUsage.className = 'card-usage';
@@ -476,33 +504,7 @@
     } else {
       cardUsage.innerHTML = genderChip;
     }
-    const price = document.createElement('p');
-    price.className = 'product-price';
-    price.textContent = formatMoney(product.price);
-    const availability = document.createElement('p');
-    availability.className = `product-status${product.available ? '' : ' decant-only'}`;
-    availability.textContent = product.available ? 'Disponible para consulta' : 'Disponible en decants';
-    const actions = document.createElement('div');
-    actions.className = 'card-actions';
-    const detailButton = document.createElement('button');
-    detailButton.type = 'button';
-    detailButton.className = 'button button-secondary';
-    detailButton.textContent = 'Ver características';
-    detailButton.addEventListener('click', () => openProduct(product.id));
-    const addButton = document.createElement('button');
-    addButton.type = 'button';
-    addButton.className = 'button button-primary';
-    const canBuy = product.available && product.price !== null;
-    if (!canBuy && product.price !== null) {
-      addButton.textContent = 'Ver decants';
-      addButton.addEventListener('click', () => openProduct(product.id));
-    } else {
-      addButton.textContent = product.price === null ? 'Precio pendiente' : 'Añadir al carrito';
-      addButton.disabled = !canBuy;
-      addButton.addEventListener('click', () => addToCart(product, 1));
-    }
-    actions.append(detailButton, addButton);
-    info.append(kicker, title, meta, cardNotes, cardUsage, price, availability, actions);
+    info.append(kicker, title, meta, price, availability, actions, cardNotes, cardUsage);
     card.append(info);
     return card;
   }
@@ -584,7 +586,7 @@
     elements.productGrid.replaceChildren();
     elements.productGrid.setAttribute('aria-busy', 'false');
     elements.catalogError.hidden = true;
-    elements.resultCount.textContent = `${products.length} ${products.length === 1 ? 'presentación' : 'presentaciones'}`;
+    elements.resultCount.textContent = `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`;
     elements.catalogEmpty.hidden = products.length > 0;
     elements.productGrid.hidden = products.length === 0;
     products.forEach(product => {
@@ -608,7 +610,7 @@
   }
 
   function notesMarkup(product) {
-    if (!product.notes) return '<p>Notas olfativas pendientes de confirmar.</p>';
+    if (!product.notes) return '<p>Notas olfativas por confirmar.</p>';
     const source = product.sourceUrl
       ? `<a class="notes-source" href="${escapeHTML(product.sourceUrl)}" target="_blank" rel="noopener noreferrer">Fuente: ${escapeHTML(product.sourceName || 'ficha consultada')}</a>`
       : '';
@@ -657,31 +659,33 @@
     if (!product) return;
     state.currentProductId = product.id;
     const canAdd = product.available && product.price !== null;
-    const availabilityLabel = product.available ? 'Disponible para consulta' : 'Disponible en decants';
+    const availabilityLabel = product.available ? 'Disponible' : 'Solo en decants';
+    const brandLabel = product.brand === 'Marca pendiente de confirmar' ? 'Marca no especificada' : product.brand;
+    const sizeDetail = /pendiente/i.test(String(product.size)) ? 'Por confirmar' : product.size;
     elements.productDetail.innerHTML = `
       <div class="detail-layout">
         ${productDetailMedia(product)}
         <div class="detail-copy">
           <p class="eyebrow">${escapeHTML(categoryLabel(product.category))}</p>
           <h2 id="product-dialog-title">${escapeHTML(product.name)}</h2>
-          <p class="detail-brand">${escapeHTML(product.brand)}</p>
+          <p class="detail-brand">${escapeHTML(brandLabel)}</p>
           <p class="detail-description">${escapeHTML(product.description)}</p>
           <dl class="detail-facts">
             <div><dt>Público</dt><dd>${escapeHTML(genderLabel(product.gender))}</dd></div>
             <div><dt>Presentación</dt><dd>${escapeHTML(product.presentationLabel)}</dd></div>
-            <div><dt>Cantidad</dt><dd>${escapeHTML(product.size)}</dd></div>
+            <div><dt>Cantidad</dt><dd>${escapeHTML(sizeDetail)}</dd></div>
             <div><dt>Precio</dt><dd>${escapeHTML(formatMoney(product.price))}</dd></div>
             <div><dt>Disponibilidad</dt><dd>${escapeHTML(availabilityLabel)}</dd></div>
           </dl>
           <div class="detail-buy">
             <div><p class="detail-price">${escapeHTML(formatMoney(product.price))}</p><p class="product-status${product.available ? '' : ' decant-only'}">${escapeHTML(availabilityLabel)}</p></div>
             <div class="quantity-control" aria-label="Cantidad"><button type="button" data-detail-decrease aria-label="Reducir cantidad">−</button><input id="detail-quantity" value="1" min="1" max="99" inputmode="numeric" aria-label="Cantidad"><button type="button" data-detail-increase aria-label="Aumentar cantidad">+</button></div>
-            <button class="button button-primary" id="detail-add" type="button" ${canAdd ? '' : 'disabled'}>${product.price === null ? 'Precio pendiente' : product.available ? 'Añadir al carrito' : 'Disponible en decants'}</button>
+            <button class="button button-primary" id="detail-add" type="button">${canAdd ? 'Añadir al carrito' : product.price === null ? 'Consultar precio por WhatsApp' : 'Ver opciones de decant'}</button>
             <button class="button button-secondary" id="detail-consult" type="button">Consultar por WhatsApp</button>
             <p class="detail-disclaimer">Añadir al carrito no reserva el producto. La disponibilidad y el pedido se confirman durante la atención por WhatsApp.</p>
           </div>
           <div class="decant-options">
-            <h3>Opciones de decant</h3>
+            <h3>Prueba esta fragancia en decant</h3>
             ${decantOptionsMarkup(product)}
           </div>
           <div class="olfactory"><h3>Notas olfativas</h3>${notesMarkup(product)}</div>
@@ -700,8 +704,18 @@
     elements.productDetail.querySelector('[data-detail-decrease]').addEventListener('click', () => { quantityInput.value = Math.max(1, Number(quantityInput.value) - 1); });
     elements.productDetail.querySelector('[data-detail-increase]').addEventListener('click', () => { quantityInput.value = Math.min(99, Number(quantityInput.value) + 1); });
     quantityInput.addEventListener('change', () => { quantityInput.value = Math.max(1, Math.min(99, Math.floor(Number(quantityInput.value) || 1))); });
-    document.getElementById('detail-add').addEventListener('click', () => addToCart(product, Number(quantityInput.value) || 1));
-    document.getElementById('detail-consult').addEventListener('click', () => openWhatsapp(`Hola, ${STORE_CONFIG.name}. Quisiera asesoría personalizada antes de comprar ${product.name} (${product.presentationLabel} ${product.size}).`));
+    const detailAdd = document.getElementById('detail-add');
+    if (canAdd) {
+      detailAdd.addEventListener('click', () => addToCart(product, Number(quantityInput.value) || 1));
+    } else if (product.price === null) {
+      detailAdd.addEventListener('click', () => openWhatsapp(`Hola, ${STORE_CONFIG.name}. Quisiera consultar el precio de ${product.name} (${product.presentationLabel} ${sizeDetail}).`));
+    } else {
+      detailAdd.addEventListener('click', () => {
+        const options = elements.productDetail.querySelector('.decant-options');
+        if (options) options.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+    document.getElementById('detail-consult').addEventListener('click', () => openWhatsapp(`Hola, ${STORE_CONFIG.name}. Quisiera asesoría personalizada antes de comprar ${product.name} (${product.presentationLabel} ${sizeDetail}).`));
 
     if (!elements.productDialog.open) elements.productDialog.showModal();
     elements.productDialog.scrollTop = 0;
@@ -814,7 +828,8 @@
       const title = document.createElement('h3');
       title.textContent = item.name;
       const meta = document.createElement('p');
-      meta.textContent = `${item.presentationLabel} · ${item.size} · ${formatMoney(item.price)} c/u`;
+      const bagSize = /pendiente/i.test(String(item.size)) ? '' : item.size;
+      meta.textContent = [item.presentationLabel, bagSize, `${formatMoney(item.price)} c/u`].filter(Boolean).join(' · ');
       const controls = document.createElement('div');
       controls.className = 'bag-item-controls';
       const quantity = document.createElement('div');
@@ -950,6 +965,164 @@
     elements.resultCount.textContent = 'Catálogo no disponible';
   }
 
+  /* Portada visual: carrusel automático y tira animada con perfumes reales. */
+  const gallery = {
+    root: document.getElementById('perfume-carousel'),
+    viewport: document.getElementById('carousel-viewport'),
+    dots: document.getElementById('carousel-dots'),
+    prev: document.getElementById('carousel-prev'),
+    next: document.getElementById('carousel-next'),
+    progress: document.getElementById('carousel-progress-bar'),
+    strip: document.getElementById('perfume-strip'),
+    stripTrack: document.getElementById('perfume-strip-track')
+  };
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const CAROUSEL_DELAY = 4200;
+  let carouselSlides = [];
+  let carouselIndex = 0;
+  let carouselTimer = null;
+
+  function featuredPerfumes(limit) {
+    const seen = new Set();
+    return state.products.filter(product => {
+      if (product.presentation !== 'completo' || !product.image || !product.available || product.price === null) return false;
+      if (seen.has(product.fragranceKey)) return false;
+      seen.add(product.fragranceKey);
+      return true;
+    }).slice(0, limit);
+  }
+
+  function carouselCaption(product) {
+    const caption = document.createElement('div');
+    caption.className = 'carousel-caption';
+    const title = document.createElement('strong');
+    title.textContent = product.name;
+    const detail = document.createElement('span');
+    detail.textContent = [product.brand, formatMoney(product.price)].filter(Boolean).join(' · ');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'carousel-open';
+    open.textContent = 'Ver perfume →';
+    open.addEventListener('click', () => openProduct(product.id));
+    caption.append(title, detail, open);
+    return caption;
+  }
+
+  function stopCarousel() {
+    if (carouselTimer) window.clearInterval(carouselTimer);
+    carouselTimer = null;
+    if (gallery.progress) gallery.progress.classList.remove('is-running');
+  }
+
+  function startCarousel() {
+    if (reducedMotion.matches || carouselSlides.length < 2 || carouselTimer) return;
+    carouselTimer = window.setInterval(() => showCarouselSlide(carouselIndex + 1), CAROUSEL_DELAY);
+    if (gallery.progress) gallery.progress.classList.add('is-running');
+  }
+
+  function restartCarousel() {
+    stopCarousel();
+    startCarousel();
+  }
+
+  function showCarouselSlide(index) {
+    if (!carouselSlides.length) return;
+    carouselIndex = (index + carouselSlides.length) % carouselSlides.length;
+    carouselSlides.forEach((slide, position) => {
+      const active = position === carouselIndex;
+      slide.classList.toggle('is-active', active);
+      slide.setAttribute('aria-hidden', active ? 'false' : 'true');
+      slide.querySelectorAll('button').forEach(button => { button.tabIndex = active ? 0 : -1; });
+    });
+    if (gallery.dots) {
+      [...gallery.dots.children].forEach((dot, position) => {
+        dot.setAttribute('aria-current', position === carouselIndex ? 'true' : 'false');
+      });
+    }
+    if (gallery.progress) {
+      gallery.progress.classList.remove('is-running');
+      void gallery.progress.offsetWidth;
+      gallery.progress.classList.add('is-running');
+    }
+  }
+
+  function renderFeaturedGallery() {
+    if (!gallery.viewport || !gallery.stripTrack) return;
+    stopCarousel();
+    const featured = featuredPerfumes(8);
+    if (!featured.length) return;
+
+    carouselSlides = featured.map((product, index) => {
+      const slide = document.createElement('div');
+      slide.className = 'carousel-slide';
+      slide.setAttribute('role', 'group');
+      slide.setAttribute('aria-roledescription', 'diapositiva');
+      slide.setAttribute('aria-label', `${index + 1} de ${featured.length}`);
+      const image = document.createElement('img');
+      image.src = AlphaData.thumbnail(product.image);
+      image.alt = `${product.name} · ${product.brand}`;
+      image.loading = index < 2 ? 'eager' : 'lazy';
+      image.addEventListener('error', () => { slide.classList.add('slide-error'); image.hidden = true; }, { once: true });
+      slide.append(image, carouselCaption(product));
+      return slide;
+    });
+    gallery.viewport.replaceChildren(...carouselSlides);
+
+    if (gallery.dots) {
+      gallery.dots.replaceChildren(...featured.map((product, index) => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'carousel-dot';
+        dot.setAttribute('aria-label', `Ver ${product.name}`);
+        dot.addEventListener('click', () => { showCarouselSlide(index); restartCarousel(); });
+        return dot;
+      }));
+    }
+
+    gallery.stripTrack.replaceChildren(...[...featured, ...featured].map((product, index) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'strip-item';
+      const copy = index >= featured.length;
+      if (copy) { item.setAttribute('aria-hidden', 'true'); item.tabIndex = -1; }
+      const image = document.createElement('img');
+      image.src = AlphaData.thumbnail(product.image);
+      image.alt = copy ? '' : `${product.name} · ${product.brand}`;
+      image.loading = 'lazy';
+      image.addEventListener('error', () => { item.classList.add('strip-error'); image.hidden = true; }, { once: true });
+      item.addEventListener('click', () => openProduct(product.id));
+      item.append(image);
+      return item;
+    }));
+    gallery.strip.hidden = false;
+    const credit = gallery.root.parentElement.querySelector('.hero-credit');
+    if (credit) credit.hidden = true;
+
+    showCarouselSlide(0);
+    startCarousel();
+  }
+
+  if (gallery.root) {
+    gallery.prev.addEventListener('click', () => { showCarouselSlide(carouselIndex - 1); restartCarousel(); });
+    gallery.next.addEventListener('click', () => { showCarouselSlide(carouselIndex + 1); restartCarousel(); });
+    gallery.root.addEventListener('pointerenter', stopCarousel);
+    gallery.root.addEventListener('pointerleave', startCarousel);
+    gallery.root.addEventListener('focusin', stopCarousel);
+    gallery.root.addEventListener('focusout', event => {
+      if (!gallery.root.contains(event.relatedTarget)) startCarousel();
+    });
+    gallery.root.addEventListener('keydown', event => {
+      if (event.key === 'ArrowLeft') { event.preventDefault(); showCarouselSlide(carouselIndex - 1); restartCarousel(); }
+      if (event.key === 'ArrowRight') { event.preventDefault(); showCarouselSlide(carouselIndex + 1); restartCarousel(); }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopCarousel(); else startCarousel();
+    });
+    reducedMotion.addEventListener('change', () => {
+      if (reducedMotion.matches) stopCarousel(); else startCarousel();
+    });
+  }
+
   let catalogLoading = null;
   async function requestCatalog() {
     elements.catalogError.hidden = true;
@@ -967,6 +1140,7 @@
       updateBrandOptions();
       injectCatalogSchema();
       renderCatalog();
+      renderFeaturedGallery();
     } catch (error) {
       if (error instanceof AlphaData.StaleRead) return;
       console.error('No se pudo cargar el catálogo público.');
@@ -1009,6 +1183,21 @@
   /* CTAs de WhatsApp con mensaje prellenado: dejan al cliente listo para
      enviar y al bot con la intención clasificada desde el primer mensaje. */
   document.querySelectorAll('[data-wa-message]').forEach(button => button.addEventListener('click', () => openWhatsapp(button.dataset.waMessage)));
+
+  /* Buscador de la portada: lleva el término al catálogo y baja hasta él. */
+  const heroSearch = document.getElementById('hero-search');
+  if (heroSearch) {
+    heroSearch.addEventListener('submit', event => {
+      event.preventDefault();
+      const heroInput = document.getElementById('hero-search-input');
+      const value = heroInput ? heroInput.value.trim() : '';
+      if (value) elements.search.value = value;
+      if (elements.category) elements.category.value = 'all';
+      renderCatalog();
+      const catalog = document.getElementById('coleccion');
+      if (catalog) catalog.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
 
   /* Atajos de la portada: filtran el catálogo y llevan a la colección. */
   document.querySelectorAll('[data-categoria]').forEach(enlace => enlace.addEventListener('click', () => {
