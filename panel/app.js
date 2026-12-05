@@ -511,6 +511,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       await cargarTodo();
       await cargarEstadoAsistencia();
       await actualizarBadgeSolicitudes().catch(() => {});
+      if (tabActual === 'venta') void abrirEscanerVenta();
     }
 
     async function cerrarSesion() {
@@ -538,7 +539,11 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }
       tabActual = tab;
       if (tab === 'historial') cargarHistorial();
-      if (tab === 'stock' || tab === 'venta') cargarProductos();
+      if (tab === 'stock' || tab === 'venta') {
+        void Promise.resolve(cargarProductos()).then(() => {
+          if (tabActual === 'venta') void abrirEscanerVenta();
+        });
+      }
       if (tab === 'venta') cargarCajaDelDia();
       if (tab === 'solicitudes') cargarSolicitudes();
       secciones.forEach(t => {
@@ -790,6 +795,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       const pvp = Number(producto.precio_sugerido || 0);
       const totalUnidades = Math.max(0, Number(producto.stock) || 0);
       const totalMl = Math.max(0, Number(producto.ml) || 0);
+      contextoEtiquetaActual = { producto, esGrupo, referencia, filaReferencia, esEnvase, esLiquido, totalUnidades, totalMl };
       const tamano = producto.tamano || '100ml';
       const etiquetaTipo = esEnvase ? 'Envase vacío' : abierto ? 'Abierto para decants' : 'Perfume sellado';
       const resumenTotal = esLiquido
@@ -928,6 +934,15 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         ${producto.tipo === 'Perfume Sellado' ? `<div class="sellado-precios"><strong>PVP del frasco: S/ ${pvp.toFixed(2)}</strong><span>Decants 3 ml: S/ ${Number(producto.precio_decant_3ml || 0).toFixed(2)} · 5 ml: S/ ${Number(producto.precio_decant_5ml || 0).toFixed(2)}</span><span>10 ml: S/ ${Number(producto.precio_decant_10ml || 0).toFixed(2)} · 30 ml: S/ ${Number(producto.precio_decant_30ml || 0).toFixed(2)}</span></div>` : ''}
 
         ${accionesFragancia ? `<div class="inventory-modal-toolbar">${accionesFragancia}</div>` : ''}
+
+        ${esEnvase ? '' : `<div class="inventory-barcode-box">
+          <label for="cantidadEtiquetasCodigo">Etiquetas con código de barras (P15)</label>
+          <div>
+            <input type="number" id="cantidadEtiquetasCodigo" min="1" max="50" value="1" inputmode="numeric" aria-label="Cantidad de etiquetas">
+            <button type="button" class="btn-sec p15-imprimir-codigo" onclick="imprimirCodigoInventario()">🏷️ Imprimir código</button>
+          </div>
+          <small>Cada etiqueta lleva un código único de unidad (A00012345-01, -02…). Muestra nombre y ml; el precio se consulta al escanear.</small>
+        </div>`}
 
         ${bloquesUbicacion || '<p class="empty-msg">Este perfume no tiene filas de stock registradas.</p>'}
 
@@ -2965,6 +2980,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       document.getElementById('itemPrecio').value = '';
       document.getElementById('itemCantidad').value = '1';
       renderizarCarrito();
+      const modalRegalo = document.getElementById('modalRegaloPerfume');
+      if (!modalRegalo || modalRegalo.classList.contains('hidden')) void abrirEscanerVenta();
     }
 
     function ofrecerRegaloDecant3ml() {
@@ -3079,6 +3096,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       cerrarModalRegalo();
       renderizarCarrito();
       alert(`¡Decant de ${tamanoRegalo} de "${perfumeRegalo.nombre}" agregado como REGALO (S/ 0.00)!`);
+      void abrirEscanerVenta();
     }
 
     function ajustarCantidadCarrito(indice, cambio) {
@@ -4922,6 +4940,234 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>'"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
     }
+
+    /* ===== Códigos de barras: escaneo rápido y etiquetas P15 ===== */
+    let contextoEtiquetaActual = null;
+    let sesionEscaner = null;
+
+    function codigoDeProducto(producto) {
+      return window.AlphaCodes ? window.AlphaCodes.codeFromId(producto && producto.id) : '';
+    }
+
+    let audioEscaner = null;
+    function asegurarAudioEscaner() {
+      try {
+        if (!audioEscaner) {
+          const Contexto = window.AudioContext || window.webkitAudioContext;
+          if (!Contexto) return null;
+          audioEscaner = new Contexto();
+        }
+        if (audioEscaner.state === 'suspended') void audioEscaner.resume();
+      } catch (_) { return null; }
+      return audioEscaner;
+    }
+
+    function pitido(frecuencia, duracion, tipo = 'sine') {
+      const contexto = asegurarAudioEscaner();
+      if (!contexto) return;
+      try {
+        const oscilador = contexto.createOscillator();
+        const volumen = contexto.createGain();
+        oscilador.type = tipo;
+        oscilador.frequency.value = frecuencia;
+        volumen.gain.setValueAtTime(0.0001, contexto.currentTime);
+        volumen.gain.exponentialRampToValueAtTime(0.14, contexto.currentTime + 0.01);
+        volumen.gain.exponentialRampToValueAtTime(0.0001, contexto.currentTime + duracion);
+        oscilador.connect(volumen);
+        volumen.connect(contexto.destination);
+        oscilador.start();
+        oscilador.stop(contexto.currentTime + duracion + 0.02);
+      } catch (_) { /* el sonido es una confirmación, no bloquea la venta */ }
+    }
+
+    function pitidoLectura() {
+      pitido(880, 0.09, 'square');
+      setTimeout(() => pitido(1320, 0.09, 'square'), 110);
+    }
+
+    function pitidoError() {
+      pitido(220, 0.18, 'sawtooth');
+    }
+
+    function detenerEscaner() {
+      document.getElementById('escanerViewport')?.classList.remove('activo');
+      if (!sesionEscaner) return;
+      if (sesionEscaner.frame) cancelAnimationFrame(sesionEscaner.frame);
+      if (sesionEscaner.stream) sesionEscaner.stream.getTracks().forEach(track => track.stop());
+      const video = document.getElementById('escanerVideo');
+      if (video) video.srcObject = null;
+      sesionEscaner = null;
+    }
+
+    async function abrirEscanerVenta() {
+      const modal = document.getElementById('modalEscaner');
+      if (!modal || modal.open) return;
+      const estado = document.getElementById('escanerEstado');
+      if (estado) estado.textContent = 'Preparando cámara…';
+      const manual = document.getElementById('escanerCodigoManual');
+      if (manual) manual.value = '';
+      modal.showModal();
+      asegurarAudioEscaner();
+      await iniciarEscaner();
+    }
+
+    async function iniciarEscaner() {
+      detenerEscaner();
+      const estado = document.getElementById('escanerEstado');
+      const manual = document.getElementById('escanerCodigoManual');
+      const video = document.getElementById('escanerVideo');
+      const sinCamara = mensaje => {
+        if (estado) estado.textContent = mensaje;
+        if (manual) manual.focus();
+      };
+      if (!window.isSecureContext) return sinCamara('Abre el panel por HTTPS para usar la cámara. Escribe el código abajo.');
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return sinCamara('Este dispositivo no permite usar la cámara. Escribe el código abajo.');
+      if (!window.BarcodeDetector) return sinCamara('Este navegador no lee códigos con cámara. Escribe el código abajo.');
+      try {
+        const soportados = window.BarcodeDetector.getSupportedFormats ? await window.BarcodeDetector.getSupportedFormats() : [];
+        if (soportados.length && !soportados.includes('code_128')) return sinCamara('Este navegador no reconoce Code128. Escribe el código abajo.');
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } }, audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        const detector = new window.BarcodeDetector({ formats: ['code_128'] });
+        sesionEscaner = { stream, detector, frame: 0, activo: true };
+        document.getElementById('escanerViewport')?.classList.add('activo');
+        if (estado) estado.textContent = 'Apunta la cámara al código de barras del perfume…';
+        const barrido = async () => {
+          if (!sesionEscaner || !sesionEscaner.activo) return;
+          try {
+            const resultados = await detector.detect(video);
+            if (resultados.length) {
+              if (estado) estado.textContent = `Código leído: ${resultados[0].rawValue}`;
+              procesarCodigoEscaneado(resultados[0].rawValue);
+              return;
+            }
+          } catch (_) { /* un fotograma sin lectura no es un error */ }
+          if (sesionEscaner) sesionEscaner.frame = requestAnimationFrame(barrido);
+        };
+        sesionEscaner.frame = requestAnimationFrame(barrido);
+      } catch (error) {
+        sinCamara(`No se pudo abrir la cámara: ${error && error.message ? error.message : error}. Escribe el código abajo.`);
+      }
+    }
+
+    function cerrarEscanerVenta() {
+      detenerEscaner();
+      const modal = document.getElementById('modalEscaner');
+      if (modal && modal.open) modal.close();
+    }
+
+    function procesarCodigoEscaneado(valor) {
+      const info = window.AlphaCodes ? window.AlphaCodes.parsearCodigo(valor) : { codigo: String(valor || '').trim().toUpperCase(), indice: 1 };
+      const producto = window.AlphaCodes ? window.AlphaCodes.encontrarPorCodigo(info.codigo, listaProductos) : null;
+      if (!producto) {
+        pitidoError();
+        const estado = document.getElementById('escanerEstado');
+        if (estado) estado.textContent = `Código ${info.codigo || '(vacío)'} no reconocido. Revisa la etiqueta o escribe el código.`;
+        return;
+      }
+      pitidoLectura();
+      const estado = document.getElementById('escanerEstado');
+      if (estado) estado.textContent = `${producto.nombre} · unidad ${String(info.indice).padStart(2, '0')} · preparando la venta…`;
+      detenerEscaner();
+      aplicarProductoEscaneado(producto, info.indice);
+      setTimeout(cerrarEscanerVenta, 500);
+    }
+
+    function aplicarProductoEscaneado(producto, indice) {
+      const campoTipo = document.getElementById('itemTipo');
+      const campoBuscador = document.getElementById('itemBuscador');
+      const modos = {
+        'Perfume Sellado': 'Perfume Sellado',
+        'Perfume para Decant': 'Decant',
+        'Decant Vacío': 'Decant Vacío'
+      };
+      const modo = modos[producto.tipo];
+      if (!modo) return mostrarAviso('Ese tipo de producto no se puede vender con escáner.', 'error');
+      campoTipo.value = modo;
+      if (campoBuscador) campoBuscador.value = producto.nombre;
+      const ubicacion = producto.ubicacion_stock;
+      if (UBICACIONES_INVENTARIO.includes(ubicacion) && document.getElementById('vtaCanal').value !== ubicacion && carritoCompatibleConCanal(ubicacion)) {
+        elegirCanalVenta(ubicacion);
+      }
+      actualizarOpcionesVenta();
+      const indiceGrupo = inventarioVentaGrupos.findIndex(grupo => grupo.filas.some(fila => String(fila.id) === String(producto.id)));
+      if (indiceGrupo >= 0) seleccionarPerfumeVenta(indiceGrupo);
+      document.getElementById('itemCantidad').value = '1';
+      const siguiente = modo === 'Decant' ? document.getElementById('itemTamano') : document.getElementById('itemCantidad');
+      if (siguiente) siguiente.focus();
+      const unidad = indice ? ` · unidad ${String(indice).padStart(2, '0')}` : '';
+      mostrarAviso(`${producto.nombre}${unidad} listo. Revisa ml/cantidad y agrégalo a la venta.`, 'success');
+    }
+
+    function indiceGuardadoCodigo(id) {
+      try { return Math.max(1, Number(localStorage.getItem(`alpha-codigo-unidad-${id}`)) || 1); }
+      catch (_) { return 1; }
+    }
+
+    function guardarIndiceCodigo(id, indice) {
+      try { localStorage.setItem(`alpha-codigo-unidad-${id}`, String(indice)); }
+      catch (_) { /* el contador es solo comodidad local */ }
+    }
+
+    async function imprimirCodigoInventario() {
+      const contexto = contextoEtiquetaActual;
+      if (!contexto || contexto.esEnvase) return mostrarAviso('Abre un perfume sellado o abierto para imprimir su código.', 'error');
+      const fila = contexto.filaReferencia || (contexto.esGrupo && contexto.producto.filas ? contexto.producto.filas[0] : contexto.producto);
+      if (!fila) return mostrarAviso('No se encontró la fila de inventario de este perfume.', 'error');
+      if (!codigoDeProducto(fila)) return mostrarAviso('Este producto no tiene un código asignado.', 'error');
+      const ml = contexto.esLiquido
+        ? Math.max(0, Number(fila.ml_restantes != null ? fila.ml_restantes : ((Number(fila.stock) || 0) * (parseInt(fila.tamano, 10) || 100))) || 0)
+        : (parseInt(contexto.producto.tamano || fila.tamano, 10) || 100);
+      if (!(ml > 0)) return mostrarAviso('No hay ml válidos para imprimir la etiqueta.', 'error');
+      const cantidad = Math.max(1, Math.min(50, Number(document.getElementById('cantidadEtiquetasCodigo') && document.getElementById('cantidadEtiquetasCodigo').value) || 1));
+      if (!window.AlphaP15 || !window.AlphaP15.imprimirCodigo) return mostrarAviso('La impresora P15 no está disponible en este navegador.', 'error');
+
+      let codigos = [];
+      let origen = 'centralizado';
+      const reserva = await client.rpc('alpha_reservar_codigos', { p_producto: fila.id, p_cantidad: cantidad });
+      const error = reserva && reserva.error;
+      const funcionAusente = error && /alpha_reservar_codigos|Could not find the function|PGRST202/i.test(error.message || '');
+      if (!error && reserva && Array.isArray(reserva.data) && reserva.data.length) {
+        codigos = reserva.data.map(filaCodigo => filaCodigo.codigo);
+      } else if (funcionAusente) {
+        // Mientras no se ejecute 02-codigos-unidad.sql se mantiene el consecutivo local.
+        origen = 'local';
+        let indice = indiceGuardadoCodigo(fila.id);
+        codigos = Array.from({ length: cantidad }, () => {
+          const codigoUnidad = window.AlphaCodes.codigoUnidad(fila.id, indice);
+          guardarIndiceCodigo(fila.id, indice + 1);
+          indice++;
+          return codigoUnidad;
+        });
+      } else {
+        return mostrarAviso(`No se pudieron reservar los códigos: ${error ? (error.message || error) : 'respuesta vacía'}.`, 'error');
+      }
+
+      for (let i = 0; i < codigos.length; i++) {
+        const impreso = await window.AlphaP15.imprimirCodigo({
+          nombre: contexto.producto.nombre, tamano: `${ml} ml`, codigo: codigos[i]
+        });
+        if (!impreso) return mostrarAviso('La P15 no confirmó la impresión. Revisa la etiqueta antes de reintentar.', 'error');
+        if (i < codigos.length - 1) await new Promise(resolver => setTimeout(resolver, 350));
+      }
+      mostrarAviso(`${cantidad} ${cantidad === 1 ? 'etiqueta única impresa' : 'etiquetas únicas impresas'} (${origen}): ${codigos[0]}${codigos.length > 1 ? ` … ${codigos[codigos.length - 1]}` : ''}.`, 'success');
+    }
+
+    document.getElementById('btnCerrarEscaner')?.addEventListener('click', cerrarEscanerVenta);
+    document.getElementById('btnEscanerManual')?.addEventListener('click', () => {
+      asegurarAudioEscaner();
+      procesarCodigoEscaneado(document.getElementById('escanerCodigoManual').value);
+    });
+    document.getElementById('escanerCodigoManual')?.addEventListener('keydown', evento => {
+      if (evento.key === 'Enter') {
+        evento.preventDefault();
+        procesarCodigoEscaneado(evento.target.value);
+      }
+    });
+    document.getElementById('modalEscaner')?.addEventListener('close', detenerEscaner);
 
 // A loader failure must not become an unhandled rejection from an inline handler.
 cargarProductos = protegerCarga('productos', cargarProductos);

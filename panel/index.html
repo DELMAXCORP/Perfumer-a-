@@ -20,8 +20,9 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js" integrity="sha384-oNtu+d18330MVFpltUTve1DatxCkkctlpA2AC3GulbVFOSqhHdDat3qHse/Lbuek" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" integrity="sha384-Kk5SjBOKprEnGfyBWfD2zROFd1Cu8kwOXxG2GIhYPcoDL2rBJS9P8Ud1ZMy4412a" crossorigin="anonymous"></script>
 
-  <link rel="stylesheet" href="styles.css?v=minimo-venta-2">
+  <link rel="stylesheet" href="styles.css?v=codigo-barras-5">
 </head>
 <body>
   <main class="app-shell">
@@ -106,7 +107,9 @@
 
         <div style="background: rgba(2,19,38,.4); padding:14px; border-radius:10px; border:1px solid rgba(246,240,231,.1);">
           <h4 style="margin:0 0 10px; color:var(--gold-light); font-size:0.9rem;">1. Agregar producto a la orden</h4>
-          
+          <button type="button" id="btnEscanearCodigoPrincipal" class="btn-add btn-escaner-principal" onclick="abrirEscanerVenta()">📷 Escanear código y vender</button>
+          <p class="ayuda-escaner">Forma principal: escanea la etiqueta del perfume. El escáner se abre automáticamente al entrar aquí y después de cada producto agregado.</p>
+
           <div class="grid-2">
             <div class="form-group">
               <label>Tipo de ítem</label>
@@ -138,6 +141,8 @@
             <div class="search-box" style="margin:0;">
               <input type="text" id="itemBuscador" placeholder="Escribe el nombre o la marca..." oninput="filtrarPerfumesVenta()">
             </div>
+            <button type="button" id="btnEscanearCodigo" class="btn-sec btn-escanear" onclick="abrirEscanerVenta()">📷 Volver a escanear</button>
+            <small class="ayuda-escaner">Si la cámara no lo lee, escribe el código en el escáner y pulsa Enter.</small>
           </div>
 
           <div class="form-group">
@@ -531,6 +536,24 @@
       <button type="button" class="btn-sec" onclick="document.getElementById('conexionImpresora').close()">Cerrar</button>
     </dialog>
 
+    <dialog id="modalEscaner" aria-labelledby="escanerTitulo">
+      <h3 id="escanerTitulo">Escanear perfume</h3>
+      <p id="escanerEstado" role="status" aria-live="polite">Preparando cámara…</p>
+      <div class="escaner-viewport" id="escanerViewport">
+        <video id="escanerVideo" playsinline muted autoplay class="escaner-video"></video>
+        <div class="escaner-marco" aria-hidden="true"></div>
+        <div class="escaner-laser" aria-hidden="true"></div>
+      </div>
+      <canvas id="escanerCanvas" class="hidden"></canvas>
+      <label for="escanerCodigoManual">¿La cámara no lo lee? Escribe el código</label>
+      <div class="escaner-manual">
+        <input type="text" id="escanerCodigoManual" placeholder="Ej. A00012345-01" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="button" id="btnEscanerManual" class="btn-add">Usar código</button>
+      </div>
+      <small>El código identifica el perfume y la unidad etiquetada. El precio y los ml se consultan en el inventario antes de agregarlo a la venta.</small>
+      <button type="button" id="btnCerrarEscaner" class="btn-sec">Cerrar</button>
+    </dialog>
+
     <div id="avisoApp" class="toast-region" role="status" aria-live="polite"></div>
 
     <div id="modalTrasladoStock" class="modal-overlay hidden" onclick="if(event.target === this) cerrarModalTrasladoStock()">
@@ -680,11 +703,12 @@
     </div>
   </main>
 
-  <script src="marklife-p15.js"></script>
+  <script src="barcodes.js?v=codigo-barras-4"></script>
+  <script src="marklife-p15.js?v=codigo-barras-5"></script>
   <script src="ticket.js?v=catprinter-compacto-5"></script>
   <script src="../product-metadata.js"></script>
   <script src="../decant-pricing.js"></script>
-  <script src="app.js?v=minimo-venta-2"></script>
+  <script src="app.js?v=codigo-barras-12"></script>
 </body>
 </html>
 

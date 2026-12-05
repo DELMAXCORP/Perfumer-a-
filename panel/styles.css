@@ -430,6 +430,35 @@
 #p15Estado[data-estado="Conectada"] { color:#a3e6af; }
 #p15Estado[data-estado="Conectando"] { color:var(--gold-light); }
 .p15-panel button:disabled, .p15-imprimir:disabled { opacity:.55; cursor:wait; }
+
+/* Códigos de barras: escaneo en Venta y etiquetas desde Inventario. */
+.btn-escaner-principal { width:100%; margin:0 0 10px; padding:12px; font-size:.95rem; }
+.btn-escanear { width:100%; margin-top:8px; }
+.ayuda-escaner { display:block; margin-top:4px; color:var(--muted); font-size:.68rem; line-height:1.4; }
+.escaner-viewport { position:relative; overflow:hidden; margin:10px 0; border-radius:10px; background:#000; }
+.escaner-video { display:block; width:100%; max-height:52vh; object-fit:cover; }
+.escaner-marco { position:absolute; inset:12%; border:2px solid rgba(255,255,255,.38); border-radius:8px; pointer-events:none; }
+.escaner-laser {
+  position:absolute; left:12%; right:12%; top:8%; height:2px;
+  background:linear-gradient(90deg, transparent, #ff5555 18%, #ffd0d0 50%, #ff5555 82%, transparent);
+  box-shadow:0 0 12px 3px rgba(255,70,70,.65);
+  opacity:0; pointer-events:none;
+}
+.escaner-viewport.activo .escaner-laser { opacity:1; animation: laser-barrido 1.7s ease-in-out infinite alternate; }
+@keyframes laser-barrido { from { top:10%; } to { top:90%; } }
+@media (prefers-reduced-motion: reduce) {
+  .escaner-viewport.activo .escaner-laser { animation:none; top:50%; }
+}
+.escaner-manual { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.escaner-manual input { flex:1; min-width:0; text-transform:uppercase; }
+.inventory-barcode-box { margin:12px 0; padding:12px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,.04); }
+.inventory-barcode-box label { display:block; margin-bottom:6px; color:var(--gold-light); font-size:.75rem; font-weight:800; }
+.inventory-barcode-box > div { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.inventory-barcode-box input { width:90px; min-height:40px; text-align:center; }
+.inventory-barcode-box small { display:block; margin-top:6px; color:var(--muted); font-size:.68rem; line-height:1.4; }
+.p15-imprimir-codigo { width:auto; min-height:40px; margin:0; padding:8px 10px; font-size:.75rem; }
+.p15-imprimir-codigo:disabled { opacity:.55; cursor:wait; }
+
 @media (max-width:600px) {
   .cart-item { flex-wrap:wrap; }
   .cart-item > div { min-width:0; max-width:100%; }

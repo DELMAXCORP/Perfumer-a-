@@ -60,3 +60,12 @@ Antes de publicar, revisa en Supabase:
 6. No publiques claves `service_role`, archivos `.env`, respaldos ni capturas con datos reales.
 
 En el panel, las cuentas que no están en `ADMIN_EMAILS` solo ven las pestañas **Vender**, **Inventario**, **Solicitudes** y **Asistencia**. Las pestañas de historial, cierre de caja y contactos, y los costos/márgenes, quedan ocultos para ellas.
+
+## Códigos de barras y venta rápida
+
+- En **Inventario**, abre un perfume sellado o abierto y usa **«Imprimir código»** para enviar etiquetas a la Marklife P15 (40 × 12 mm). Cada etiqueta lleva nombre, ml, el código impreso y un **Code128** único por unidad: `A00012345-01`, `A00012345-02`, … (`panel/barcodes.js`). El sufijo es el número de botella/unidad; el prefijo sale del `id` real de la fila. No requiere columnas nuevas en Supabase.
+- Si se ejecuta `ALPHA-SQL/02-codigos-unidad.sql`, los códigos los asigna Supabase con la función `alpha_reservar_codigos`: hay una fila por unidad en `codigos_unidad`, con `codigo` único y consecutivo por producto. El panel usa esa vía automáticamente.
+- Mientras ese SQL no se ejecute, el panel mantiene el consecutivo en el `localStorage` del dispositivo (`alpha-codigo-unidad-<id>`) como respaldo, para no dejar de imprimir etiquetas. El aviso indica si el origen fue “centralizado” o “local”.
+- En **Vender**, el escáner es la vía principal: se abre automáticamente al entrar a la pestaña y vuelve a abrirse después de agregar cada producto. También puedes pulsar **«Escanear código y vender»** en cualquier momento. Con Chrome Android sobre HTTPS usa la cámara; si el navegador no expone `BarcodeDetector`, escribe el código (por ejemplo `A00012345-01`) y pulsa Enter. El sufijo se ignora para buscar el perfume, pero se muestra en el aviso como “unidad 01”. Mientras la cámara está activa, una línea tipo láser recorre la imagen de arriba abajo; al leer un código suena un pitido doble (y un tono grave si el código no se reconoce). El sonido se genera con Web Audio, sin archivos extra. La búsqueda manual por nombre sigue disponible debajo del botón de escáner.
+- El código **no contiene precios**: el panel busca la fila en `listaProductos`, recalcula precio, ml y ubicación, y deja listo el perfume para confirmar la cantidad. Vender un producto escaneado sigue usando exactamente la misma validación de stock y la misma inserción en `ventas` que la venta manual.
+- Las etiquetas se imprimen solo para perfumes sellados y abiertos, no para envases vacíos. El número de etiquetas se elige en el modal de inventario.

@@ -26,7 +26,7 @@
     boton.disabled = ocupada || !!conectando || !!buscando;
     boton.textContent = sesion ? 'P15 conectada' : 'Conectar P15';
     boton.disabled ||= !!sesion;
-    document.querySelectorAll('.p15-imprimir').forEach(b => { b.disabled = ocupada; });
+    document.querySelectorAll('.p15-imprimir, .p15-imprimir-codigo').forEach(b => { b.disabled = ocupada; });
   }
   function comprobarSoporte() {
     if (!window.isSecureContext) throw new Error('Abre Alpha mediante HTTPS para utilizar Bluetooth.');
@@ -184,30 +184,64 @@
     if (!nombre || !Number.isFinite(ml) || ml <= 0) throw new Error('Este producto no tiene nombre o mililitros válidos para la etiqueta.');
     return { nombre, volumen: `${ml.toLocaleString('es-PE', { maximumFractionDigits: 2 })} ml` };
   }
-  function bitmapEtiqueta(datos) {
+  function dibujarCodigo(ctx, codigo, x, y, ancho, alto) {
+    if (!window.JsBarcode) throw new Error('La librería de códigos de barras no está disponible.');
+    const temporal = document.createElement('canvas');
+    window.JsBarcode(temporal, codigo, {
+      format: 'CODE128', displayValue: false, width: 2, height: 60,
+      margin: 0, background: '#ffffff', lineColor: '#000000'
+    });
+    if (!temporal.width || !temporal.height) throw new Error('No se pudo generar el código de barras.');
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#fff'; ctx.fillRect(x, y, ancho, alto);
+    ctx.drawImage(temporal, 0, 0, temporal.width, temporal.height, x, y, ancho, alto);
+    ctx.restore();
+  }
+
+  function nombreEnUnaLinea(ctx, nombre, ancho) {
+    let texto = String(nombre || '').replace(/\s+/g, ' ').trim();
+    for (let size = 18; size >= 11; size--) {
+      ctx.font = `bold ${size}px Arial, sans-serif`;
+      if (ctx.measureText(texto).width <= ancho) return texto;
+    }
+    while (texto.length > 3 && ctx.measureText(`${texto}…`).width > ancho) texto = texto.slice(0, -1);
+    return `${texto}…`;
+  }
+
+  function bitmapEtiqueta(datos, codigo) {
     const canvas = document.createElement('canvas');
     canvas.width = 320; canvas.height = 96; // 40 × 12 mm, 8 puntos/mm.
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('No se pudo generar la etiqueta.');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 320, 96);
     ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'bold 21px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 17);
-    // Hasta dos líneas, reduciendo fuente antes de rechazar un nombre que no quepa.
-    let lineas;
-    for (let size = 20; size >= 11; size--) {
-      ctx.font = `bold ${size}px Arial, sans-serif`;
-      lineas = [''];
-      for (const palabra of datos.nombre.split(' ')) {
-        const i = lineas.length - 1;
-        const candidata = `${lineas[i]} ${palabra}`.trim();
-        if (ctx.measureText(candidata).width <= 300) lineas[i] = candidata;
-        else lineas.push(palabra);
+
+    if (codigo) {
+      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 11);
+      ctx.fillText(nombreEnUnaLinea(ctx, datos.nombre, 304), 160, 28);
+      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText(datos.volumen, 160, 43);
+      ctx.font = 'bold 10px monospace'; ctx.fillText(codigo, 160, 54);
+      dibujarCodigo(ctx, codigo, 8, 60, 304, 32);
+    } else {
+      ctx.font = 'bold 21px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 17);
+      // Hasta dos líneas, reduciendo fuente antes de rechazar un nombre que no quepa.
+      let lineas;
+      for (let size = 20; size >= 11; size--) {
+        ctx.font = `bold ${size}px Arial, sans-serif`;
+        lineas = [''];
+        for (const palabra of datos.nombre.split(' ')) {
+          const i = lineas.length - 1;
+          const candidata = `${lineas[i]} ${palabra}`.trim();
+          if (ctx.measureText(candidata).width <= 300) lineas[i] = candidata;
+          else lineas.push(palabra);
+        }
+        if (lineas.length <= 2 && lineas.every(l => ctx.measureText(l).width <= 300)) break;
       }
-      if (lineas.length <= 2 && lineas.every(l => ctx.measureText(l).width <= 300)) break;
+      if (lineas.length > 2 || lineas.some(l => ctx.measureText(l).width > 300)) throw new Error('El nombre es demasiado largo para una etiqueta de 40 × 12 mm legible.');
+      lineas.forEach((l, i) => ctx.fillText(l, 160, lineas.length === 1 ? 49 : 40 + i * 20));
+      ctx.font = 'bold 16px Arial, sans-serif'; ctx.fillText(datos.volumen, 160, 81);
     }
-    if (lineas.length > 2 || lineas.some(l => ctx.measureText(l).width > 300)) throw new Error('El nombre es demasiado largo para una etiqueta de 40 × 12 mm legible.');
-    lineas.forEach((l, i) => ctx.fillText(l, 160, lineas.length === 1 ? 49 : 40 + i * 20));
-    ctx.font = 'bold 16px Arial, sans-serif'; ctx.fillText(datos.volumen, 160, 81);
     const pixels = ctx.getImageData(0, 0, 320, 96).data;
     // Rotación (x,y) -> (y,319-x), centrada en raster de 384 puntos como Thermoprint.
     const raster = new Uint8Array(48 * 320);
@@ -220,19 +254,20 @@
     }
     return raster;
   }
-  async function imprimir(item) {
+  async function imprimir(item, opciones = {}) {
     if (ocupada) return;
     ocupada = true;
     actualizar();
-    let s, transmitido = false;
+    let s, transmitido = false, exito = false;
     try {
       const datos = datosEtiqueta(item);
+      const codigo = opciones.codigo ? String(opciones.codigo).trim().toUpperCase() : '';
       // Autorizar antes de cualquier espera que pueda consumir el gesto del usuario.
       const conexion = conectar(true);
       s = await conexion;
-      const raster = bitmapEtiqueta(datos);
+      const raster = bitmapEtiqueta(datos, codigo);
       s.trabajo = { confirmado: false, error: null };
-      resultado(`Imprimiendo ${datos.nombre} · ${datos.volumen}…`);
+      resultado(`Imprimiendo ${datos.nombre} · ${datos.volumen}${codigo ? ' · código' : ''}…`);
       const preambulo = new Uint8Array(24);
       preambulo.set([0x10, 0xff, 0x10, 0x00, 2]); // thickness=2 del perfil P15
       preambulo.set([0x10, 0xff, 0xf1, 0x02], 20); // tras 15 ceros de wakeup
@@ -246,6 +281,7 @@
       await enviar(s, payload);
       await esperar(s, () => s.trabajo.confirmado, 30000);
       if (!s.trabajo.confirmado) throw new Error('La P15 no confirmó la impresión. Revisa la etiqueta antes de reintentar.');
+      exito = true;
       resultado('La P15 confirmó la impresión de una etiqueta.');
     } catch (e) {
       resultado(e.name === 'NotFoundError' && !dispositivo ? 'Selección cancelada. Pulsa Imprimir etiqueta para conectar la P15.'
@@ -258,8 +294,14 @@
       actualizar();
       if (!sesion && dispositivo) programarReconexion();
     }
+    return exito;
   }
-  window.AlphaP15 = Object.freeze({ imprimir, get ocupada() { return ocupada; } });
+  function imprimirCodigo(item) {
+    if (!item || !item.codigo) return Promise.reject(new Error('Falta el código de barras del producto.'));
+    return imprimir(item, { codigo: item.codigo });
+  }
+
+  window.AlphaP15 = Object.freeze({ imprimir, imprimirCodigo, get ocupada() { return ocupada; } });
   elemento('p15Conectar').addEventListener('click', () => {
     void conectar(true).catch(e => { mensaje(e.message || 'No se pudo conectar la P15.'); });
   });
