@@ -218,10 +218,23 @@
     ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
     if (codigo) {
-      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 11);
-      ctx.fillText(nombreEnUnaLinea(ctx, datos.nombre, 304), 160, 28);
-      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText(datos.volumen, 160, 43);
-      ctx.font = 'bold 10px monospace'; ctx.fillText(codigo, 160, 54);
+      // Etiqueta de expendio: solo la marca y el nombre del perfume.
+      // Los ml y la ubicación se consultan al escanear el código.
+      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 12);
+      let lineas;
+      for (let size = 18; size >= 11; size--) {
+        ctx.font = `bold ${size}px Arial, sans-serif`;
+        lineas = [''];
+        for (const palabra of datos.nombre.split(' ')) {
+          const i = lineas.length - 1;
+          const candidata = `${lineas[i]} ${palabra}`.trim();
+          if (ctx.measureText(candidata).width <= 300) lineas[i] = candidata;
+          else lineas.push(palabra);
+        }
+        if (lineas.length <= 2 && lineas.every(l => ctx.measureText(l).width <= 300)) break;
+      }
+      if (lineas.length > 2) lineas = [nombreEnUnaLinea(ctx, datos.nombre, 300)];
+      lineas.forEach((l, i) => ctx.fillText(l, 160, lineas.length === 1 ? 34 : 27 + i * 18));
       dibujarCodigo(ctx, codigo, 8, 60, 304, 32);
     } else {
       ctx.font = 'bold 21px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 17);

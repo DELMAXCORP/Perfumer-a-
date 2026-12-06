@@ -5006,12 +5006,27 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (estado) estado.textContent = 'Preparando cámara…';
       const manual = document.getElementById('escanerCodigoManual');
       if (manual) manual.value = '';
+      const info = document.getElementById('escanerInfo');
+      if (info) { info.innerHTML = ''; info.classList.add('hidden'); }
       modal.showModal();
       asegurarAudioEscaner();
       await iniciarEscaner();
     }
 
-    async function iniciarEscaner() {
+    async function actualizarListaCamaras(activoId) {
+      const select = document.getElementById('escanerCamara');
+      if (!select || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const dispositivos = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+        const preferida = dispositivos.find(d => !/wide|ultra|gran angular|angular|frontal|front/i.test(d.label || ''));
+        select.replaceChildren(new Option('Cámara del dispositivo', ''));
+        dispositivos.forEach((d, i) => select.append(new Option(d.label || `Cámara ${i + 1}`, d.deviceId)));
+        select.value = activoId || (preferida && preferida.deviceId) || (dispositivos[0] && dispositivos[0].deviceId) || '';
+        return select.value;
+      } catch (_) { return ''; }
+    }
+
+    async function iniciarEscaner(deviceId) {
       detenerEscaner();
       const estado = document.getElementById('escanerEstado');
       const manual = document.getElementById('escanerCodigoManual');
@@ -5026,14 +5041,33 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       try {
         const soportados = window.BarcodeDetector.getSupportedFormats ? await window.BarcodeDetector.getSupportedFormats() : [];
         if (soportados.length && !soportados.includes('code_128')) return sinCamara('Este navegador no reconoce Code128. Escribe el código abajo.');
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } }, audio: false
-        });
+        const selectCamara = document.getElementById('escanerCamara');
+        const elegido = deviceId || (selectCamara && selectCamara.value) || '';
+        const configuraciones = [];
+        if (elegido) configuraciones.push({ video: { deviceId: { exact: elegido } }, audio: false });
+        configuraciones.push(
+          { video: { facingMode: { exact: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false },
+          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false },
+          { video: true, audio: false }
+        );
+        let stream = null;
+        for (const configuracion of configuraciones) {
+          try { stream = await navigator.mediaDevices.getUserMedia(configuracion); break; }
+          catch (_) { /* se prueba la siguiente opción */ }
+        }
+        if (!stream) throw new Error('No se pudo abrir ninguna cámara.');
         video.srcObject = stream;
         await video.play();
         const detector = new window.BarcodeDetector({ formats: ['code_128'] });
         sesionEscaner = { stream, detector, frame: 0, activo: true };
         document.getElementById('escanerViewport')?.classList.add('activo');
+        const idActual = (stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings
+          && stream.getVideoTracks()[0].getSettings().deviceId) || '';
+        const preferida = await actualizarListaCamaras(idActual);
+        if (preferida && preferida !== idActual) {
+          detenerEscaner();
+          return iniciarEscaner(preferida);
+        }
         if (estado) estado.textContent = 'Apunta la cámara al código de barras del perfume…';
         const barrido = async () => {
           if (!sesionEscaner || !sesionEscaner.activo) return;
@@ -5059,6 +5093,35 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (modal && modal.open) modal.close();
     }
 
+    function mostrarInfoEscaneo(producto, info) {
+      const contenedor = document.getElementById('escanerInfo');
+      if (!contenedor) return;
+      const esLiquido = producto.tipo === 'Perfume para Decant';
+      const clave = claveInventarioVenta(producto);
+      const filas = listaProductos.filter(p => claveInventarioVenta(p) === clave);
+      const ubicaciones = UBICACIONES_INVENTARIO.map(u => {
+        const delLugar = filas.filter(p => (p.ubicacion_stock || 'Tienda Local') === u);
+        if (!delLugar.length) return '';
+        const stock = delLugar.reduce((suma, p) => suma + (Number(p.stock) || 0), 0);
+        const ml = delLugar.reduce((suma, p) => suma + mlVentaDisponible(p), 0);
+        return `<span>${ICONOS_UBICACION[u]} ${escaparHTML(u)}: ${esLiquido ? `${Math.round(ml)} ml` : `${stock} uds`}</span>`;
+      }).filter(Boolean).join('');
+      const ml = mlVentaDisponible(producto);
+      const stock = filas.reduce((suma, p) => suma + (Number(p.stock) || 0), 0);
+      contenedor.innerHTML = `
+        <strong>${escaparHTML(producto.nombre)} · unidad ${String(info.indice).padStart(2, '0')}</strong>
+        <dl>
+          <dt>Precio sugerido</dt><dd>S/ ${Number(producto.precio_sugerido || 0).toFixed(2)}</dd>
+          <dt>Presentación</dt><dd>${escaparHTML(producto.tipo)} · ${escaparHTML(producto.tamano || '')}</dd>
+          <dt>Disponible</dt><dd>${esLiquido ? `${Math.round(ml)} ml` : `${stock} unidades`}</dd>
+          <dt>Código</dt><dd>${escaparHTML(info.codigo)}</dd>
+          <div class="escaner-ubicaciones"><dt>Ubicaciones</dt><dd>${ubicaciones || 'Sin stock registrado'}</dd></div>
+        </dl>
+        <button type="button" class="btn-add" onclick="cerrarEscanerVenta()">Abrir en el formulario →</button>
+      `;
+      contenedor.classList.remove('hidden');
+    }
+
     function procesarCodigoEscaneado(valor) {
       const info = window.AlphaCodes ? window.AlphaCodes.parsearCodigo(valor) : { codigo: String(valor || '').trim().toUpperCase(), indice: 1 };
       const producto = window.AlphaCodes ? window.AlphaCodes.encontrarPorCodigo(info.codigo, listaProductos) : null;
@@ -5070,10 +5133,11 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }
       pitidoLectura();
       const estado = document.getElementById('escanerEstado');
-      if (estado) estado.textContent = `${producto.nombre} · unidad ${String(info.indice).padStart(2, '0')} · preparando la venta…`;
+      if (estado) estado.textContent = `${producto.nombre} · unidad ${String(info.indice).padStart(2, '0')} · listo para vender`;
+      mostrarInfoEscaneo(producto, info);
       detenerEscaner();
       aplicarProductoEscaneado(producto, info.indice);
-      setTimeout(cerrarEscanerVenta, 500);
+      setTimeout(cerrarEscanerVenta, 2200);
     }
 
     function aplicarProductoEscaneado(producto, indice) {
@@ -5166,6 +5230,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         evento.preventDefault();
         procesarCodigoEscaneado(evento.target.value);
       }
+    });
+    document.getElementById('escanerCamara')?.addEventListener('change', evento => {
+      if (!document.getElementById('modalEscaner').open) return;
+      void iniciarEscaner(evento.target.value);
     });
     document.getElementById('modalEscaner')?.addEventListener('close', detenerEscaner);
 

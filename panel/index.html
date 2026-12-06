@@ -22,7 +22,7 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" integrity="sha384-Kk5SjBOKprEnGfyBWfD2zROFd1Cu8kwOXxG2GIhYPcoDL2rBJS9P8Ud1ZMy4412a" crossorigin="anonymous"></script>
 
-  <link rel="stylesheet" href="styles.css?v=codigo-barras-5">
+  <link rel="stylesheet" href="styles.css?v=codigo-barras-7">
 </head>
 <body>
   <main class="app-shell">
@@ -539,11 +539,16 @@
     <dialog id="modalEscaner" aria-labelledby="escanerTitulo">
       <h3 id="escanerTitulo">Escanear perfume</h3>
       <p id="escanerEstado" role="status" aria-live="polite">Preparando cámara…</p>
+      <label for="escanerCamara" class="escaner-camara-label">Cámara a usar</label>
+      <select id="escanerCamara" class="escaner-camara">
+        <option value="">Cámara del dispositivo</option>
+      </select>
       <div class="escaner-viewport" id="escanerViewport">
         <video id="escanerVideo" playsinline muted autoplay class="escaner-video"></video>
         <div class="escaner-marco" aria-hidden="true"></div>
         <div class="escaner-laser" aria-hidden="true"></div>
       </div>
+      <div id="escanerInfo" class="escaner-info hidden" role="status" aria-live="polite"></div>
       <canvas id="escanerCanvas" class="hidden"></canvas>
       <label for="escanerCodigoManual">¿La cámara no lo lee? Escribe el código</label>
       <div class="escaner-manual">
@@ -704,11 +709,11 @@
   </main>
 
   <script src="barcodes.js?v=codigo-barras-4"></script>
-  <script src="marklife-p15.js?v=codigo-barras-5"></script>
+  <script src="marklife-p15.js?v=codigo-barras-6"></script>
   <script src="ticket.js?v=catprinter-compacto-5"></script>
   <script src="../product-metadata.js"></script>
   <script src="../decant-pricing.js"></script>
-  <script src="app.js?v=codigo-barras-12"></script>
+  <script src="app.js?v=codigo-barras-13"></script>
 </body>
 </html>
 

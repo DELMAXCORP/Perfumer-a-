@@ -435,7 +435,28 @@
 .btn-escaner-principal { width:100%; margin:0 0 10px; padding:12px; font-size:.95rem; }
 .btn-escanear { width:100%; margin-top:8px; }
 .ayuda-escaner { display:block; margin-top:4px; color:var(--muted); font-size:.68rem; line-height:1.4; }
-.escaner-viewport { position:relative; overflow:hidden; margin:10px 0; border-radius:10px; background:#000; }
+#modalEscaner {
+  width:min(470px, calc(100% - 20px)); max-height:calc(100dvh - 20px); overflow:auto;
+  padding:18px; border:1px solid var(--gold); border-radius:16px;
+  background:radial-gradient(circle at 50% 0, rgba(18,74,118,.42), transparent 38%), linear-gradient(155deg, #0a2b4c, #031a34);
+  color:var(--ivory); font:inherit; box-shadow:0 24px 70px rgba(0,0,0,.6);
+}
+#modalEscaner::backdrop { background:rgba(2,10,20,.78); backdrop-filter:blur(4px); }
+#modalEscaner h3 { margin:0 0 6px; color:var(--gold-light); font-size:1.05rem; }
+#modalEscaner p { color:#cbd5e2; font-size:.8rem; }
+#modalEscaner small { color:var(--muted); line-height:1.45; display:block; }
+#modalEscaner .btn-sec { color:var(--ivory); border-color:var(--border); }
+#modalEscaner .escaner-camara, #modalEscaner .escaner-manual input { color:var(--ivory); background:rgba(2,19,38,.6); border-color:var(--border); }
+.escaner-camara-label { display:block; margin:10px 0 4px; color:var(--gold-light); font-size:.72rem; font-weight:800; }
+.escaner-camara { width:100%; min-height:40px; }
+.escaner-viewport { position:relative; overflow:hidden; min-height:180px; margin:10px 0; border:1px solid rgba(241,195,109,.35); border-radius:10px; background:#000; }
+.escaner-info { margin:10px 0; padding:12px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,.05); font-size:.78rem; }
+.escaner-info strong { display:block; margin-bottom:6px; color:var(--gold-light); font-size:.95rem; }
+.escaner-info dl { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin:0; }
+.escaner-info dt { color:var(--muted); }
+.escaner-info dd { margin:0; font-weight:800; overflow-wrap:anywhere; }
+.escaner-info .escaner-ubicaciones { grid-column:1/-1; margin-top:6px; padding-top:6px; border-top:1px solid var(--border); }
+.escaner-info .escaner-ubicaciones span { display:inline-block; margin:2px 8px 2px 0; white-space:nowrap; }
 .escaner-video { display:block; width:100%; max-height:52vh; object-fit:cover; }
 .escaner-marco { position:absolute; inset:12%; border:2px solid rgba(255,255,255,.38); border-radius:8px; pointer-events:none; }
 .escaner-laser {
