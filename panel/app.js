@@ -796,6 +796,17 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       const totalUnidades = Math.max(0, Number(producto.stock) || 0);
       const totalMl = Math.max(0, Number(producto.ml) || 0);
       contextoEtiquetaActual = { producto, esGrupo, referencia, filaReferencia, esEnvase, esLiquido, totalUnidades, totalMl };
+      const nombreNormalizado = normalizarTexto(producto.nombre);
+      const destinosCodigo = listaProductos.filter(p =>
+        normalizarTexto(p.nombre) === nombreNormalizado
+        && ['Perfume Sellado', 'Perfume para Decant'].includes(p.tipo)
+        && ((Number(p.stock) || 0) > 0 || mlVentaDisponible(p) > 0)
+      );
+      const opcionesCodigo = destinosCodigo.map(p => {
+        const variante = p.tipo === 'Perfume Sellado' ? 'Sellado' : 'Abierto';
+        const cantidad = p.tipo === 'Perfume Sellado' ? `${p.stock} uds` : `${Math.round(mlVentaDisponible(p))} ml`;
+        return `<option value="${p.id}"${filaReferencia && p.id === filaReferencia.id ? ' selected' : ''}>${escaparHTML(p.nombre)} · ${variante} · ${escaparHTML(p.ubicacion_stock || 'Tienda Local')} · ${cantidad}</option>`;
+      }).join('');
       const tamano = producto.tamano || '100ml';
       const etiquetaTipo = esEnvase ? 'Envase vacío' : abierto ? 'Abierto para decants' : 'Perfume sellado';
       const resumenTotal = esLiquido
@@ -936,12 +947,14 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         ${accionesFragancia ? `<div class="inventory-modal-toolbar">${accionesFragancia}</div>` : ''}
 
         ${esEnvase ? '' : `<div class="inventory-barcode-box">
-          <label for="cantidadEtiquetasCodigo">Etiquetas con código de barras (P15)</label>
+          <label for="codigoDestino">¿Para qué será el código?</label>
+          <select id="codigoDestino">${opcionesCodigo || `<option value="${filaReferencia ? filaReferencia.id : ''}">Sin destino disponible</option>`}</select>
+          <label for="cantidadEtiquetasCodigo">Cantidad de etiquetas</label>
           <div>
             <input type="number" id="cantidadEtiquetasCodigo" min="1" max="50" value="1" inputmode="numeric" aria-label="Cantidad de etiquetas">
             <button type="button" class="btn-sec p15-imprimir-codigo" onclick="imprimirCodigoInventario()">🏷️ Imprimir código</button>
           </div>
-          <small>Cada etiqueta lleva un código único de unidad (A00012345-01, -02…). Muestra nombre y ml; el precio se consulta al escanear.</small>
+          <small>Elige si el código es para el perfume sellado o para el frasco abierto y su ubicación. La etiqueta solo muestra el nombre; el resto de datos aparecen al escanear.</small>
         </div>`}
 
         ${bloquesUbicacion || '<p class="empty-msg">Este perfume no tiene filas de stock registradas.</p>'}
@@ -4992,6 +5005,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function detenerEscaner() {
       document.getElementById('escanerViewport')?.classList.remove('activo');
       if (!sesionEscaner) return;
+      sesionEscaner.activo = false;
       if (sesionEscaner.frame) cancelAnimationFrame(sesionEscaner.frame);
       if (sesionEscaner.stream) sesionEscaner.stream.getTracks().forEach(track => track.stop());
       const video = document.getElementById('escanerVideo');
@@ -5006,8 +5020,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (estado) estado.textContent = 'Preparando cámara…';
       const manual = document.getElementById('escanerCodigoManual');
       if (manual) manual.value = '';
-      const info = document.getElementById('escanerInfo');
-      if (info) { info.innerHTML = ''; info.classList.add('hidden'); }
+      limpiarInfoEscaneo();
       modal.showModal();
       asegurarAudioEscaner();
       await iniciarEscaner();
@@ -5046,8 +5059,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         const configuraciones = [];
         if (elegido) configuraciones.push({ video: { deviceId: { exact: elegido } }, audio: false });
         configuraciones.push(
-          { video: { facingMode: { exact: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false },
-          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false },
+          { video: { facingMode: { exact: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } }, audio: false },
+          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24 } }, audio: false },
+          { video: { facingMode: 'environment' }, audio: false },
           { video: true, audio: false }
         );
         let stream = null;
@@ -5059,7 +5073,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         video.srcObject = stream;
         await video.play();
         const detector = new window.BarcodeDetector({ formats: ['code_128'] });
-        sesionEscaner = { stream, detector, frame: 0, activo: true };
+        const lienzo = document.getElementById('escanerCanvas');
+        if (lienzo) { lienzo.width = 640; lienzo.height = 360; }
+        const contexto = lienzo ? lienzo.getContext('2d', { willReadFrequently: true }) : null;
+        sesionEscaner = { stream, detector, frame: 0, activo: true, proximo: 0, ocupado: false };
         document.getElementById('escanerViewport')?.classList.add('activo');
         const idActual = (stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings
           && stream.getVideoTracks()[0].getSettings().deviceId) || '';
@@ -5070,16 +5087,37 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         }
         if (estado) estado.textContent = 'Apunta la cámara al código de barras del perfume…';
         const barrido = async () => {
-          if (!sesionEscaner || !sesionEscaner.activo) return;
+          const sesion = sesionEscaner;
+          if (!sesion || !sesion.activo) return;
+          const ahora = Date.now();
+          if (ahora < sesion.proximo || sesion.ocupado || !video.videoWidth || !video.videoHeight) {
+            sesion.frame = requestAnimationFrame(barrido);
+            return;
+          }
+          sesion.ocupado = true;
+          sesion.proximo = ahora + 140; // máximo ~7 intentos por segundo
           try {
-            const resultados = await detector.detect(video);
+            let resultados = [];
+            if (lienzo && contexto) {
+              // Analiza una copia reducida del centro, no el video completo.
+              const escala = Math.min(video.videoWidth / 640, video.videoHeight / 360);
+              const ancho = Math.round(640 * escala);
+              const alto = Math.round(360 * escala);
+              const sx = Math.max(0, Math.round((video.videoWidth - ancho) / 2));
+              const sy = Math.max(0, Math.round((video.videoHeight - alto) / 2));
+              contexto.drawImage(video, sx, sy, ancho, alto, 0, 0, 640, 360);
+              resultados = await detector.detect(lienzo);
+            } else {
+              resultados = await detector.detect(video);
+            }
             if (resultados.length) {
               if (estado) estado.textContent = `Código leído: ${resultados[0].rawValue}`;
               procesarCodigoEscaneado(resultados[0].rawValue);
               return;
             }
           } catch (_) { /* un fotograma sin lectura no es un error */ }
-          if (sesionEscaner) sesionEscaner.frame = requestAnimationFrame(barrido);
+          finally { if (sesion.activo) sesion.ocupado = false; }
+          if (sesion.activo && sesionEscaner === sesion) sesion.frame = requestAnimationFrame(barrido);
         };
         sesionEscaner.frame = requestAnimationFrame(barrido);
       } catch (error) {
@@ -5093,9 +5131,20 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (modal && modal.open) modal.close();
     }
 
+    let ultimoProductoEscaneado = null;
+
+    function precioInicialScan(producto) {
+      if (producto.tipo === 'Perfume para Decant') {
+        const decant = Number(producto.precio_decant_3ml || 0);
+        if (decant > 0) return decant.toFixed(2);
+      }
+      return Number(producto.precio_sugerido || 0).toFixed(2);
+    }
+
     function mostrarInfoEscaneo(producto, info) {
       const contenedor = document.getElementById('escanerInfo');
       if (!contenedor) return;
+      ultimoProductoEscaneado = { producto, info };
       const esLiquido = producto.tipo === 'Perfume para Decant';
       const clave = claveInventarioVenta(producto);
       const filas = listaProductos.filter(p => claveInventarioVenta(p) === clave);
@@ -5108,6 +5157,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }).filter(Boolean).join('');
       const ml = mlVentaDisponible(producto);
       const stock = filas.reduce((suma, p) => suma + (Number(p.stock) || 0), 0);
+      const tamanos = ['2ml', '3ml', '5ml', '10ml', '30ml'];
+      const opcionesTamano = tamanos.map(t => `<option value="${t}"${t === '3ml' ? ' selected' : ''}>${t}</option>`).join('');
       contenedor.innerHTML = `
         <strong>${escaparHTML(producto.nombre)} · unidad ${String(info.indice).padStart(2, '0')}</strong>
         <dl>
@@ -5117,9 +5168,61 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           <dt>Código</dt><dd>${escaparHTML(info.codigo)}</dd>
           <div class="escaner-ubicaciones"><dt>Ubicaciones</dt><dd>${ubicaciones || 'Sin stock registrado'}</dd></div>
         </dl>
-        <button type="button" class="btn-add" onclick="cerrarEscanerVenta()">Abrir en el formulario →</button>
+        <div class="escaner-venta">
+          ${esLiquido ? `<label class="ancho">Tamaño del decant
+            <select id="scanTamano" onchange="actualizarPrecioScan()">${opcionesTamano}</select>
+          </label>` : ''}
+          <label>Cantidad
+            <input type="number" id="scanCantidad" min="1" value="1" inputmode="numeric">
+          </label>
+          <label>Precio (S/)
+            <input type="number" id="scanPrecio" step="0.01" min="0" value="${precioInicialScan(producto)}" inputmode="decimal">
+          </label>
+          <button type="button" class="btn-add ancho" onclick="agregarDesdeEscaner()">➕ Agregar a la venta</button>
+          <button type="button" class="btn-sec ancho" onclick="escanearOtro()">📷 Escanear otro</button>
+          <button type="button" class="btn-sec ancho" onclick="cerrarEscanerVenta()">Cerrar y usar el formulario</button>
+        </div>
       `;
       contenedor.classList.remove('hidden');
+    }
+
+    function actualizarPrecioScan() {
+      if (!ultimoProductoEscaneado) return;
+      const tamano = document.getElementById('scanTamano')?.value || '3ml';
+      const campo = document.getElementById('scanPrecio');
+      const columna = `precio_decant_${parseInt(tamano, 10)}ml`;
+      const valor = ultimoProductoEscaneado.producto[columna];
+      if (campo && valor != null && Number(valor) > 0) campo.value = Number(valor).toFixed(2);
+    }
+
+    function limpiarInfoEscaneo() {
+      const contenedor = document.getElementById('escanerInfo');
+      if (contenedor) { contenedor.innerHTML = ''; contenedor.classList.add('hidden'); }
+      ultimoProductoEscaneado = null;
+    }
+
+    function escanearOtro() {
+      limpiarInfoEscaneo();
+      const estado = document.getElementById('escanerEstado');
+      if (estado) estado.textContent = 'Preparando cámara…';
+      void iniciarEscaner();
+    }
+
+    function agregarDesdeEscaner() {
+      if (!ultimoProductoEscaneado) return;
+      const { producto } = ultimoProductoEscaneado;
+      const cantidad = Math.max(1, Math.floor(Number(document.getElementById('scanCantidad')?.value) || 1));
+      const precio = Math.max(0, Number(document.getElementById('scanPrecio')?.value) || 0);
+      document.getElementById('itemTipo').value = producto.tipo === 'Perfume para Decant' ? 'Decant' : 'Perfume Sellado';
+      document.getElementById('itemCantidad').value = String(cantidad);
+      document.getElementById('itemPrecio').value = precio.toFixed(2);
+      if (producto.tipo === 'Perfume para Decant') {
+        const tamano = document.getElementById('scanTamano')?.value || '3ml';
+        document.getElementById('itemTamano').value = tamano;
+      }
+      agregarAlCarrito();
+      const regalo = document.getElementById('modalRegaloPerfume');
+      if (!regalo || regalo.classList.contains('hidden')) escanearOtro();
     }
 
     function procesarCodigoEscaneado(valor) {
@@ -5137,7 +5240,6 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       mostrarInfoEscaneo(producto, info);
       detenerEscaner();
       aplicarProductoEscaneado(producto, info.indice);
-      setTimeout(cerrarEscanerVenta, 2200);
     }
 
     function aplicarProductoEscaneado(producto, indice) {
@@ -5161,7 +5263,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (indiceGrupo >= 0) seleccionarPerfumeVenta(indiceGrupo);
       document.getElementById('itemCantidad').value = '1';
       const siguiente = modo === 'Decant' ? document.getElementById('itemTamano') : document.getElementById('itemCantidad');
-      if (siguiente) siguiente.focus();
+      if (siguiente && !document.getElementById('modalEscaner').open) siguiente.focus();
       const unidad = indice ? ` · unidad ${String(indice).padStart(2, '0')}` : '';
       mostrarAviso(`${producto.nombre}${unidad} listo. Revisa ml/cantidad y agrégalo a la venta.`, 'success');
     }
@@ -5179,25 +5281,32 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     async function imprimirCodigoInventario() {
       const contexto = contextoEtiquetaActual;
       if (!contexto || contexto.esEnvase) return mostrarAviso('Abre un perfume sellado o abierto para imprimir su código.', 'error');
-      const fila = contexto.filaReferencia || (contexto.esGrupo && contexto.producto.filas ? contexto.producto.filas[0] : contexto.producto);
+      const destino = document.getElementById('codigoDestino')?.value;
+      const fila = (destino && listaProductos.find(p => String(p.id) === String(destino)))
+        || contexto.filaReferencia
+        || (contexto.esGrupo && contexto.producto.filas ? contexto.producto.filas[0] : contexto.producto);
       if (!fila) return mostrarAviso('No se encontró la fila de inventario de este perfume.', 'error');
       if (!codigoDeProducto(fila)) return mostrarAviso('Este producto no tiene un código asignado.', 'error');
-      const ml = contexto.esLiquido
-        ? Math.max(0, Number(fila.ml_restantes != null ? fila.ml_restantes : ((Number(fila.stock) || 0) * (parseInt(fila.tamano, 10) || 100))) || 0)
-        : (parseInt(contexto.producto.tamano || fila.tamano, 10) || 100);
+      const esLiquidoFila = fila.tipo === 'Perfume para Decant';
+      const ml = esLiquidoFila ? mlVentaDisponible(fila) : (parseInt(fila.tamano, 10) || 100);
       if (!(ml > 0)) return mostrarAviso('No hay ml válidos para imprimir la etiqueta.', 'error');
       const cantidad = Math.max(1, Math.min(50, Number(document.getElementById('cantidadEtiquetasCodigo') && document.getElementById('cantidadEtiquetasCodigo').value) || 1));
       if (!window.AlphaP15 || !window.AlphaP15.imprimirCodigo) return mostrarAviso('La impresora P15 no está disponible en este navegador.', 'error');
 
       let codigos = [];
       let origen = 'centralizado';
-      const reserva = await client.rpc('alpha_reservar_codigos', { p_producto: fila.id, p_cantidad: cantidad });
+      const reserva = await client.rpc('alpha_reservar_codigos', {
+        p_producto: fila.id,
+        p_cantidad: cantidad,
+        p_tipo: esLiquidoFila ? 'abierto' : 'sellado',
+        p_ubicacion: fila.ubicacion_stock || 'Tienda Local'
+      });
       const error = reserva && reserva.error;
       const funcionAusente = error && /alpha_reservar_codigos|Could not find the function|PGRST202/i.test(error.message || '');
       if (!error && reserva && Array.isArray(reserva.data) && reserva.data.length) {
         codigos = reserva.data.map(filaCodigo => filaCodigo.codigo);
       } else if (funcionAusente) {
-        // Mientras no se ejecute 02-codigos-unidad.sql se mantiene el consecutivo local.
+        // Mientras no se ejecute 07-codigos-tipo-ubicacion.sql se mantiene el consecutivo local.
         origen = 'local';
         let indice = indiceGuardadoCodigo(fila.id);
         codigos = Array.from({ length: cantidad }, () => {
