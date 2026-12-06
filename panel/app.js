@@ -2976,11 +2976,14 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         costo_total: cantidad * costoUnitarioFinal,
         imagen_url: perfumeObj.imagen_url,
         es_regalo: false,
+        ...(ultimoProductoEscaneado && ultimoProductoEscaneado.pendiente && ultimoProductoEscaneado.info
+          ? { codigo: ultimoProductoEscaneado.info.codigo } : {}),
         ...(tipoVenta === 'Perfume Abierto' && costoPersonalizadoAbierto !== null ? { costo_es_personalizado: true } : {})
       };
       if (tipoVenta === 'Decant' || tipoVenta === 'Perfume Abierto') item.ubicacion_stock = perfumeObj.ubicacion_stock || 'Tienda Local';
 
       carritoVenta.push(item);
+      if (ultimoProductoEscaneado) ultimoProductoEscaneado.pendiente = false;
       guardarBorradorVenta();
 
       if (tipoVenta === 'Perfume Sellado') {
@@ -3477,6 +3480,19 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           if (agotadosEnVenta.length) {
             const agotados = agotadosEnVenta.map(r => listaProductos.find(p => String(p.id) === String(r.id))?.nombre || 'Perfume').join(', ');
             alert(`⚠️ Se agotó el perfume abierto: ${agotados}. Abre un frasco sellado para reponerlo.`);
+          }
+
+          // La venta ya está guardada: marcamos como vendidos solo los códigos
+          // que se escanearon para esta venta. Si la función SQL no existe,
+          // la venta queda igual y solo se avisa en la consola.
+          const codigosVendidos = [...new Set(carritoVenta.map(item => item.codigo).filter(Boolean))];
+          if (codigosVendidos.length) {
+            try {
+              const { error: errorMarcado } = await client.rpc('alpha_marcar_codigos_vendidos', { p_codigos: codigosVendidos });
+              if (errorMarcado) console.warn('No se pudieron marcar los códigos como vendidos:', errorMarcado.message || errorMarcado);
+            } catch (errorMarcado) {
+              console.warn('No se pudieron marcar los códigos como vendidos:', errorMarcado);
+            }
           }
 
           // La venta ya está guardada: liberamos la interfaz de inmediato.
@@ -5007,10 +5023,70 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (!sesionEscaner) return;
       sesionEscaner.activo = false;
       if (sesionEscaner.frame) cancelAnimationFrame(sesionEscaner.frame);
+      if (sesionEscaner.zxing && sesionEscaner.zxing.stop) {
+        try { sesionEscaner.zxing.stop(); } catch (_) { /* ya detenido */ }
+      }
       if (sesionEscaner.stream) sesionEscaner.stream.getTracks().forEach(track => track.stop());
       const video = document.getElementById('escanerVideo');
       if (video) video.srcObject = null;
       sesionEscaner = null;
+    }
+
+    async function configurarEnfoque(track, punto) {
+      if (!track || !track.getCapabilities || !track.applyConstraints) return false;
+      let capacidades;
+      try { capacidades = track.getCapabilities(); } catch (_) { return false; }
+      const avanzado = {};
+      const modos = capacidades.focusMode;
+      if (Array.isArray(modos) && modos.length) {
+        avanzado.focusMode = modos.includes('continuous') ? 'continuous'
+          : modos.includes('single-shot') ? 'single-shot' : modos[0];
+      }
+      if (punto && capacidades.pointsOfInterest) {
+        avanzado.pointsOfInterest = [{ x: punto.x, y: punto.y }];
+      }
+      if (!Object.keys(avanzado).length) return false;
+      try {
+        await track.applyConstraints({ advanced: [avanzado] });
+        return true;
+      } catch (_) {
+        try {
+          for (const clave of Object.keys(avanzado)) {
+            await track.applyConstraints({ advanced: [{ [clave]: avanzado[clave] }] });
+          }
+          return true;
+        } catch (_) { return false; }
+      }
+    }
+
+    function enfocarEnPunto(x, y) {
+      const track = sesionEscaner && sesionEscaner.stream && sesionEscaner.stream.getVideoTracks()[0];
+      void configurarEnfoque(track, { x, y });
+      const foco = document.getElementById('escanerFoco');
+      const viewport = document.getElementById('escanerViewport');
+      if (foco && viewport) {
+        foco.style.left = `${x * 100}%`;
+        foco.style.top = `${y * 100}%`;
+        foco.classList.remove('activo');
+        void foco.offsetWidth;
+        foco.classList.add('activo');
+      }
+    }
+
+    function enfocarCentro() {
+      enfocarEnPunto(0.5, 0.5);
+    }
+
+    function alternarLinterna() {
+      const track = sesionEscaner && sesionEscaner.stream && sesionEscaner.stream.getVideoTracks()[0];
+      if (!track) return mostrarAviso('Activa primero la cámara para usar la linterna.', 'error');
+      const capacidades = track.getCapabilities ? track.getCapabilities() : {};
+      if (!capacidades.torch) return mostrarAviso('Esta cámara no tiene linterna.', 'error');
+      const encender = !(track.getSettings && track.getSettings().torch);
+      track.applyConstraints({ advanced: [{ torch: encender }] }).then(() => {
+        const boton = document.getElementById('btnEscanerLinterna');
+        if (boton) boton.textContent = encender ? '🔦 Apagar linterna' : '🔦 Encender linterna';
+      }).catch(() => mostrarAviso('No se pudo cambiar la linterna.', 'error'));
     }
 
     async function abrirEscanerVenta() {
@@ -5050,10 +5126,15 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       };
       if (!window.isSecureContext) return sinCamara('Abre el panel por HTTPS para usar la cámara. Escribe el código abajo.');
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return sinCamara('Este dispositivo no permite usar la cámara. Escribe el código abajo.');
-      if (!window.BarcodeDetector) return sinCamara('Este navegador no lee códigos con cámara. Escribe el código abajo.');
+      const usaNativo = !!window.BarcodeDetector;
+      if (!usaNativo && (!window.ZXingBrowser || !window.ZXingBrowser.BrowserMultiFormatReader)) {
+        return sinCamara('Este navegador no lee códigos con cámara. Escribe el código abajo.');
+      }
       try {
-        const soportados = window.BarcodeDetector.getSupportedFormats ? await window.BarcodeDetector.getSupportedFormats() : [];
-        if (soportados.length && !soportados.includes('code_128')) return sinCamara('Este navegador no reconoce Code128. Escribe el código abajo.');
+        if (usaNativo) {
+          const soportados = window.BarcodeDetector.getSupportedFormats ? await window.BarcodeDetector.getSupportedFormats() : [];
+          if (soportados.length && !soportados.includes('code_128')) return sinCamara('Este navegador no reconoce Code128. Escribe el código abajo.');
+        }
         const selectCamara = document.getElementById('escanerCamara');
         const elegido = deviceId || (selectCamara && selectCamara.value) || '';
         const configuraciones = [];
@@ -5072,11 +5153,11 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         if (!stream) throw new Error('No se pudo abrir ninguna cámara.');
         video.srcObject = stream;
         await video.play();
-        const detector = new window.BarcodeDetector({ formats: ['code_128'] });
+        const detector = usaNativo ? new window.BarcodeDetector({ formats: ['code_128'] }) : null;
         const lienzo = document.getElementById('escanerCanvas');
         if (lienzo) { lienzo.width = 640; lienzo.height = 360; }
         const contexto = lienzo ? lienzo.getContext('2d', { willReadFrequently: true }) : null;
-        sesionEscaner = { stream, detector, frame: 0, activo: true, proximo: 0, ocupado: false };
+        sesionEscaner = { stream, detector, zxing: null, frame: 0, activo: true, proximo: 0, ocupado: false };
         document.getElementById('escanerViewport')?.classList.add('activo');
         const idActual = (stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings
           && stream.getVideoTracks()[0].getSettings().deviceId) || '';
@@ -5084,6 +5165,23 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         if (preferida && preferida !== idActual) {
           detenerEscaner();
           return iniciarEscaner(preferida);
+        }
+        // Enfoque continuo apenas se abre la cámara; si el equipo no lo expone,
+        // se puede tocar la imagen para pedir un enfoque puntual.
+        await configurarEnfoque(stream.getVideoTracks()[0]);
+
+        if (!usaNativo) {
+          // Firefox/Safari/iOS: ZXing lee el mismo stream con su propio bucle.
+          const lector = new window.ZXingBrowser.BrowserMultiFormatReader();
+          sesionEscaner.zxing = await lector.decodeFromStream(stream, video, resultado => {
+            if (!sesionEscaner || !sesionEscaner.activo || !resultado) return;
+            const texto = resultado.getText ? resultado.getText() : String(resultado);
+            if (!window.AlphaCodes || !AlphaCodes.encontrarPorCodigo(texto, listaProductos)) return;
+            if (estado) estado.textContent = `Código leído: ${texto}`;
+            procesarCodigoEscaneado(texto);
+          });
+          if (estado) estado.textContent = 'Apunta la cámara al código de barras del perfume…';
+          return;
         }
         if (estado) estado.textContent = 'Apunta la cámara al código de barras del perfume…';
         const barrido = async () => {
@@ -5095,16 +5193,17 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
             return;
           }
           sesion.ocupado = true;
-          sesion.proximo = ahora + 140; // máximo ~7 intentos por segundo
+          sesion.proximo = ahora + 100; // máximo ~10 intentos por segundo
           try {
             let resultados = [];
             if (lienzo && contexto) {
-              // Analiza una copia reducida del centro, no el video completo.
-              const escala = Math.min(video.videoWidth / 640, video.videoHeight / 360);
-              const ancho = Math.round(640 * escala);
-              const alto = Math.round(360 * escala);
-              const sx = Math.max(0, Math.round((video.videoWidth - ancho) / 2));
-              const sy = Math.max(0, Math.round((video.videoHeight - alto) / 2));
+              // Analiza solo el marco central (el mismo que ve el usuario),
+              // reducido a 640×360 para que la decodificación sea rápida.
+              const margen = 0.12;
+              const sx = Math.round(video.videoWidth * margen);
+              const sy = Math.round(video.videoHeight * margen);
+              const ancho = Math.max(1, Math.round(video.videoWidth * (1 - 2 * margen)));
+              const alto = Math.max(1, Math.round(video.videoHeight * (1 - 2 * margen)));
               contexto.drawImage(video, sx, sy, ancho, alto, 0, 0, 640, 360);
               resultados = await detector.detect(lienzo);
             } else {
@@ -5144,7 +5243,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function mostrarInfoEscaneo(producto, info) {
       const contenedor = document.getElementById('escanerInfo');
       if (!contenedor) return;
-      ultimoProductoEscaneado = { producto, info };
+      ultimoProductoEscaneado = { producto, info, pendiente: true };
       const esLiquido = producto.tipo === 'Perfume para Decant';
       const clave = claveInventarioVenta(producto);
       const filas = listaProductos.filter(p => claveInventarioVenta(p) === clave);
@@ -5339,6 +5438,13 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         evento.preventDefault();
         procesarCodigoEscaneado(evento.target.value);
       }
+    });
+    document.getElementById('escanerViewport')?.addEventListener('click', evento => {
+      if (!sesionEscaner) return;
+      const rect = evento.currentTarget.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (evento.clientX - rect.left) / rect.width));
+      const y = Math.min(1, Math.max(0, (evento.clientY - rect.top) / rect.height));
+      enfocarEnPunto(x, y);
     });
     document.getElementById('escanerCamara')?.addEventListener('change', evento => {
       if (!document.getElementById('modalEscaner').open) return;
