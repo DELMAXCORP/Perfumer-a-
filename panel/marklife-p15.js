@@ -199,6 +199,25 @@
     ctx.restore();
   }
 
+  function dibujarQR(ctx, texto, x, y, tamaño) {
+    if (!window.qrcode) throw new Error('La librería QR no está disponible.');
+    const qr = window.qrcode(0, 'M');
+    qr.addData(texto);
+    qr.make();
+    const casillas = qr.getModuleCount();
+    const silencio = 4;
+    const modulo = tamaño / (casillas + silencio * 2);
+    ctx.fillStyle = '#fff'; ctx.fillRect(x, y, tamaño, tamaño);
+    ctx.fillStyle = '#000';
+    for (let fila = 0; fila < casillas; fila++) {
+      for (let col = 0; col < casillas; col++) {
+        if (qr.isDark(fila, col)) {
+          ctx.fillRect(x + (col + silencio) * modulo, y + (fila + silencio) * modulo, Math.ceil(modulo), Math.ceil(modulo));
+        }
+      }
+    }
+  }
+
   function nombreEnUnaLinea(ctx, nombre, ancho) {
     let texto = String(nombre || '').replace(/\s+/g, ' ').trim();
     for (let size = 18; size >= 11; size--) {
@@ -209,7 +228,7 @@
     return `${texto}…`;
   }
 
-  function bitmapEtiqueta(datos, codigo) {
+  function bitmapEtiqueta(datos, codigo, formato = 'code128') {
     const canvas = document.createElement('canvas');
     canvas.width = 320; canvas.height = 96; // 40 × 12 mm, 8 puntos/mm.
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -217,24 +236,27 @@
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 320, 96);
     ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
-    if (codigo) {
-      // Etiqueta de expendio: solo la marca y el nombre del perfume.
-      // Los ml y la ubicación se consultan al escanear el código.
-      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 12);
-      let lineas;
-      for (let size = 18; size >= 11; size--) {
-        ctx.font = `bold ${size}px Arial, sans-serif`;
-        lineas = [''];
-        for (const palabra of datos.nombre.split(' ')) {
-          const i = lineas.length - 1;
-          const candidata = `${lineas[i]} ${palabra}`.trim();
-          if (ctx.measureText(candidata).width <= 300) lineas[i] = candidata;
-          else lineas.push(palabra);
-        }
-        if (lineas.length <= 2 && lineas.every(l => ctx.measureText(l).width <= 300)) break;
+    if (codigo && (formato === 'qr' || formato === 'ambos')) {
+      // La cámara lee mejor el QR; el Code128 se conserva para lectores lineales.
+      if (formato === 'qr') {
+        // El QR cuadrado ocupa casi toda la altura de la etiqueta de 12 mm.
+        dibujarQR(ctx, codigo, 116, 3, 88);
+        ctx.font = 'bold 9px Arial, sans-serif';
+        ctx.fillText(nombreEnUnaLinea(ctx, datos.nombre, 300), 160, 92);
+      } else {
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText('ALPHA', 8, 14);
+        ctx.font = 'bold 15px Arial, sans-serif';
+        ctx.fillText(nombreEnUnaLinea(ctx, datos.nombre, 212), 8, 34);
+        ctx.textAlign = 'center';
+        dibujarQR(ctx, codigo, 228, 6, 82);
+        dibujarCodigo(ctx, codigo, 8, 62, 304, 30);
       }
-      if (lineas.length > 2) lineas = [nombreEnUnaLinea(ctx, datos.nombre, 300)];
-      lineas.forEach((l, i) => ctx.fillText(l, 160, lineas.length === 1 ? 34 : 27 + i * 18));
+    } else if (codigo) {
+      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 12);
+      ctx.fillText(nombreEnUnaLinea(ctx, datos.nombre, 304), 160, 28);
+      ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText(datos.volumen, 160, 43);
+      ctx.font = 'bold 10px monospace'; ctx.fillText(codigo, 160, 54);
       dibujarCodigo(ctx, codigo, 8, 60, 304, 32);
     } else {
       ctx.font = 'bold 21px Arial, sans-serif'; ctx.fillText('ALPHA', 160, 17);
@@ -275,10 +297,11 @@
     try {
       const datos = datosEtiqueta(item);
       const codigo = opciones.codigo ? String(opciones.codigo).trim().toUpperCase() : '';
+      const formato = opciones.formato || 'code128';
       // Autorizar antes de cualquier espera que pueda consumir el gesto del usuario.
       const conexion = conectar(true);
       s = await conexion;
-      const raster = bitmapEtiqueta(datos, codigo);
+      const raster = bitmapEtiqueta(datos, codigo, formato);
       s.trabajo = { confirmado: false, error: null };
       resultado(`Imprimiendo ${datos.nombre} · ${datos.volumen}${codigo ? ' · código' : ''}…`);
       const preambulo = new Uint8Array(24);
@@ -311,7 +334,7 @@
   }
   function imprimirCodigo(item) {
     if (!item || !item.codigo) return Promise.reject(new Error('Falta el código de barras del producto.'));
-    return imprimir(item, { codigo: item.codigo });
+    return imprimir(item, { codigo: item.codigo, formato: item.formato || 'qr' });
   }
 
   window.AlphaP15 = Object.freeze({ imprimir, imprimirCodigo, get ocupada() { return ocupada; } });

@@ -949,12 +949,18 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         ${esEnvase ? '' : `<div class="inventory-barcode-box">
           <label for="codigoDestino">¿Para qué será el código?</label>
           <select id="codigoDestino">${opcionesCodigo || `<option value="${filaReferencia ? filaReferencia.id : ''}">Sin destino disponible</option>`}</select>
+          <label for="formatoCodigo">Formato de la etiqueta</label>
+          <select id="formatoCodigo">
+            <option value="qr" selected>Solo QR grande (recomendado para cámara)</option>
+            <option value="ambos">QR + código de barras</option>
+            <option value="code128">Solo código de barras</option>
+          </select>
           <label for="cantidadEtiquetasCodigo">Cantidad de etiquetas</label>
           <div>
             <input type="number" id="cantidadEtiquetasCodigo" min="1" max="50" value="1" inputmode="numeric" aria-label="Cantidad de etiquetas">
             <button type="button" class="btn-sec p15-imprimir-codigo" onclick="imprimirCodigoInventario()">🏷️ Imprimir código</button>
           </div>
-          <small>Elige si el código es para el perfume sellado o para el frasco abierto y su ubicación. La etiqueta solo muestra el nombre; el resto de datos aparecen al escanear.</small>
+          <small>El QR se lee más rápido con la cámara del celular; el Code128 sirve para lectores de barras. Elige sellado o abierto y su ubicación. El resto de datos aparecen al escanear.</small>
         </div>`}
 
         ${bloquesUbicacion || '<p class="empty-msg">Este perfume no tiene filas de stock registradas.</p>'}
@@ -3161,7 +3167,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       const nombre = item.es_regalo
         ? (producto?.nombre || item.nombre.replace(/^🎁 REGALO: Decant .+?ml \((.*)\)$/, '$1'))
         : item.nombre;
-      void window.AlphaP15.imprimir({ nombre, tamano: item.tamano, ml_vendido: item.ml_vendido });
+      void window.AlphaP15.imprimir({
+        nombre, tamano: item.tamano, ml_vendido: item.ml_vendido,
+        ...(item.codigo ? { codigo: item.codigo, formato: 'qr' } : {})
+      });
     }
 
     function renderizarCarrito() {
@@ -5133,15 +5142,15 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       try {
         if (usaNativo) {
           const soportados = window.BarcodeDetector.getSupportedFormats ? await window.BarcodeDetector.getSupportedFormats() : [];
-          if (soportados.length && !soportados.includes('code_128')) return sinCamara('Este navegador no reconoce Code128. Escribe el código abajo.');
+          const utiles = soportados.filter(f => f === 'code_128' || f === 'qr_code');
+          if (soportados.length && !utiles.length) return sinCamara('Este navegador no reconoce Code128 ni QR. Escribe el código abajo.');
         }
         const selectCamara = document.getElementById('escanerCamara');
         const elegido = deviceId || (selectCamara && selectCamara.value) || '';
         const configuraciones = [];
         if (elegido) configuraciones.push({ video: { deviceId: { exact: elegido } }, audio: false });
         configuraciones.push(
-          { video: { facingMode: { exact: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } }, audio: false },
-          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 24 } }, audio: false },
+          { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } }, audio: false },
           { video: { facingMode: 'environment' }, audio: false },
           { video: true, audio: false }
         );
@@ -5153,7 +5162,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         if (!stream) throw new Error('No se pudo abrir ninguna cámara.');
         video.srcObject = stream;
         await video.play();
-        const detector = usaNativo ? new window.BarcodeDetector({ formats: ['code_128'] }) : null;
+        const detector = usaNativo ? new window.BarcodeDetector({ formats: ['code_128', 'qr_code'] }) : null;
         const lienzo = document.getElementById('escanerCanvas');
         if (lienzo) { lienzo.width = 640; lienzo.height = 360; }
         const contexto = lienzo ? lienzo.getContext('2d', { willReadFrequently: true }) : null;
@@ -5161,14 +5170,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         document.getElementById('escanerViewport')?.classList.add('activo');
         const idActual = (stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings
           && stream.getVideoTracks()[0].getSettings().deviceId) || '';
-        const preferida = await actualizarListaCamaras(idActual);
-        if (preferida && preferida !== idActual) {
-          detenerEscaner();
-          return iniciarEscaner(preferida);
-        }
-        // Enfoque continuo apenas se abre la cámara; si el equipo no lo expone,
-        // se puede tocar la imagen para pedir un enfoque puntual.
-        await configurarEnfoque(stream.getVideoTracks()[0]);
+        // Solo se llena el selector; NO se reinicia la cámara automáticamente
+        // porque en algunos equipos eso cancelaba la lectura.
+        await actualizarListaCamaras(idActual);
 
         if (!usaNativo) {
           // Firefox/Safari/iOS: ZXing lee el mismo stream con su propio bucle.
@@ -5199,7 +5203,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
             if (lienzo && contexto) {
               // Analiza solo el marco central (el mismo que ve el usuario),
               // reducido a 640×360 para que la decodificación sea rápida.
-              const margen = 0.12;
+              const margen = 0.02;
               const sx = Math.round(video.videoWidth * margen);
               const sy = Math.round(video.videoHeight * margen);
               const ancho = Math.max(1, Math.round(video.videoWidth * (1 - 2 * margen)));
@@ -5420,7 +5424,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
 
       for (let i = 0; i < codigos.length; i++) {
         const impreso = await window.AlphaP15.imprimirCodigo({
-          nombre: contexto.producto.nombre, tamano: `${ml} ml`, codigo: codigos[i]
+          nombre: contexto.producto.nombre, tamano: `${ml} ml`, codigo: codigos[i],
+          formato: document.getElementById('formatoCodigo')?.value || 'qr'
         });
         if (!impreso) return mostrarAviso('La P15 no confirmó la impresión. Revisa la etiqueta antes de reintentar.', 'error');
         if (i < codigos.length - 1) await new Promise(resolver => setTimeout(resolver, 350));
