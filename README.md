@@ -67,6 +67,54 @@ En el panel, las cuentas que no están en `ADMIN_EMAILS` solo ven las pestañas 
 - Si se ejecuta `ALPHA-SQL/07-codigos-tipo-ubicacion.sql`, los códigos los asigna Supabase con la función `alpha_reservar_codigos`: hay una fila por unidad en `codigos_unidad`, con `codigo` único, `tipo` (sellado/abierto) y `ubicacion`. El panel usa esa vía automáticamente. Ese script reemplaza al anterior `06-solo-codigos-centralizados.sql`.
 - Si además se ejecuta `ALPHA-SQL/09-marcar-codigos-vendidos.sql`, al confirmar una venta el panel marca como `vendido` únicamente los códigos que se escanearon para esa venta. Si el carrito se anula, los códigos siguen `disponible`. Sin ese SQL la venta funciona igual; solo no cambia el estado del código.
 - Mientras ese SQL no se ejecute, el panel mantiene el consecutivo en el `localStorage` del dispositivo (`alpha-codigo-unidad-<id>`) como respaldo, para no dejar de imprimir etiquetas. El aviso indica si el origen fue “centralizado” o “local”.
-- En **Vender**, el escáner es la vía principal: se abre automáticamente al entrar a la pestaña y vuelve a abrirse después de agregar cada producto. También puedes pulsar **«Escanear código y vender»** en cualquier momento. Con Chrome Android sobre HTTPS usa la cámara; el panel pide la trasera de forma estricta y muestra un selector de cámara para cambiar de lente si el dispositivo abre la gran angular. Si el navegador no tiene `BarcodeDetector` nativo (Firefox, Safari o iOS), se usa ZXing (`@zxing/browser@0.2.1`, cargado con SRI) sobre el mismo stream de cámara. Hay botón de linterna cuando el dispositivo la soporta. Al abrir la cámara se pide `focusMode: continuous` y, si el equipo lo permite, se puede **tocar la imagen del código** (o pulsar «🎯 Enfocar») para enfocar ese punto con `pointsOfInterest`. Para acelerar la lectura se limita la cámara a 1280×720 / 24 fps y se analiza solo el marco central reducido a 640×360, unas 10 veces por segundo. Es el mismo enfoque que usan html5-qrcode (`fps` + `qrbox`) y ZXing (`decodeFromStream`). Si el navegador no expone `BarcodeDetector`, escribe el código (por ejemplo `A00012345-01`) y pulsa Enter. El sufijo se ignora para buscar el perfume, pero se muestra en el aviso como “unidad 01”. El diálogo **permanece abierto**: muestra los datos y un formulario de venta rápida (tamaño de decant si aplica, cantidad y precio) con botones «Agregar a la venta», «Escanear otro» y «Cerrar y usar el formulario». No se cierra solo. Mientras la cámara está activa, una línea tipo láser recorre la imagen de arriba abajo; al leer un código suena un pitido doble (y un tono grave si el código no se reconoce). El sonido se genera con Web Audio, sin archivos extra. Los datos se toman del inventario vigente, así que al abrir un perfume sellado el nuevo frasco abierto aparece con su propio código y sus ml actualizados. La búsqueda manual por nombre sigue disponible debajo del botón de escáner.
+- En **Vender**, el escáner **solo se abre cuando pulsas «📷 Escanear y vender»** (o el botón 📷 del buscador). No se abre al entrar a la pestaña ni después de agregar productos; para seguir escaneando, pulsa **«📷 Escanear otro»** dentro del escáner o vuelve a pulsar el botón principal. Con Chrome Android sobre HTTPS usa la cámara; el panel pide la trasera de forma estricta y muestra un selector de cámara para cambiar de lente si el dispositivo abre la gran angular. Si el navegador no tiene `BarcodeDetector` nativo (Firefox, Safari o iOS), se usa ZXing (`@zxing/browser@0.2.1`, cargado con SRI) sobre el mismo stream de cámara. Hay botón de linterna cuando el dispositivo la soporta. Al abrir la cámara se pide `focusMode: continuous` y, si el equipo lo permite, se puede **tocar la imagen del código** (o pulsar «🎯 Enfocar») para enfocar ese punto con `pointsOfInterest`. Para acelerar la lectura se limita la cámara a 1280×720 / 24 fps y se analiza solo el marco central reducido a 640×360, unas 10 veces por segundo. Es el mismo enfoque que usan html5-qrcode (`fps` + `qrbox`) y ZXing (`decodeFromStream`). Si el navegador no expone `BarcodeDetector`, escribe el código (por ejemplo `A00012345-01`) y pulsa Enter. El sufijo se ignora para buscar el perfume, pero se muestra en el aviso como “unidad 01”. El diálogo **permanece abierto**: muestra los datos y un formulario de venta rápida (tamaño de decant si aplica, cantidad y precio) con botones «Agregar a la venta», «Escanear otro» y «Cerrar y usar el formulario». No se cierra solo. Mientras la cámara está activa, una línea tipo láser recorre la imagen de arriba abajo; al leer un código suena un pitido doble (y un tono grave si el código no se reconoce). El sonido se genera con Web Audio, sin archivos extra. Los datos se toman del inventario vigente, así que al abrir un perfume sellado el nuevo frasco abierto aparece con su propio código y sus ml actualizados. La búsqueda manual por nombre sigue disponible debajo del botón de escáner.
 - El código **no contiene precios**: el panel busca la fila en `listaProductos`, recalcula precio, ml y ubicación, y deja listo el perfume para confirmar la cantidad. Vender un producto escaneado sigue usando exactamente la misma validación de stock y la misma inserción en `ventas` que la venta manual.
 - Las etiquetas se imprimen solo para perfumes sellados y abiertos, no para envases vacíos. El número de etiquetas se elige en el modal de inventario.
+
+## Pantalla de venta rápida
+
+La pestaña **Vender** se rediseñó para venderse con el mínimo de pasos, pensada sobre todo para el celular:
+
+- Barra superior con el total del día y un botón grande para escanear; el detalle completo de caja queda oculto hasta que se pulsa **«Ver caja»**.
+- Tipo de producto y punto de venta se eligen con botones grandes, no con desplegables.
+- Cada perfume se agrega con un solo toque en **«＋ Agregar»**, usando el precio sugerido. El botón **«✏️ Ajustar»** deja elegir cantidad y precio antes de agregar.
+- Los decants se eligen con botones de tamaño (2, 3, 5, 10 y 30 ml).
+- El carrito permite cambiar cantidades con **+ / −** y editar el precio unitario de cada línea sin volver al formulario.
+- El total y el botón **«💳 Cobrar»** quedan fijos abajo durante toda la venta.
+- El método de pago se elige con botones grandes; notas y comprobante se guardan dentro de **«📝 Notas y comprobante»**.
+- Al agregar un perfume sellado se abre siempre el modal para elegir el decant de regalo de 3 ml (se puede confirmar o cerrar). Ya no hay casilla ni `confirm()` del navegador. Si no hay perfumes abiertos en ese punto de venta, se muestra un aviso y se continúa sin regalo.
+- La cámara nunca se abre sola: solo se activa al pulsar el botón de escanear. Dentro del escáner se sigue pudiendo escribir el código manualmente.
+
+La lógica de validación de stock, reservas, inserción en `ventas`, códigos escaneados, comprobantes e impresión de tickets no cambió.
+
+### Inventario y reportes
+
+- **Inventario**: los controles de búsqueda, orden, filtros y ubicación quedan fijos al desplazarte, se agregó un botón **«🔄 Actualizar»** y un selector **«▦ Tarjetas / ☰ Lista»**. La vista de lista muestra más productos por pantalla con el mismo stock por ubicación y el acceso a **Gestionar**. La preferencia se recuerda en el dispositivo.
+- **Historial y Reportes**: arriba aparece un resumen del período (total cobrado, cantidad de ventas, ticket promedio y ganancia neta para administradores), botones rápidos de fecha (**Hoy, Ayer, 7 días, 30 días, Todo**) y un buscador por producto, vendedor o nota. El listado diario va primero; los gráficos, comparativa por vendedor y más vendidos se agrupan en **«📈 Ver análisis y reportes»**, que se abre cuando se necesita. Las cifras y los permisos de administrador son los mismos de siempre.
+
+## Menú de secciones, cierre y asistencia
+
+- El menú con **Vender, Inventario, Solicitudes, Cierre de inventario, Historial y Reportes, Asistencia y Contactos Marketing**ahora se abre y se cierra con el botón **«☰ Menú de secciones»** (tres rayitas). Al elegir una sección el menú se cierra solo.
+- **Cierre de inventario**: encabezado con fecha, botones **Hoy** y **Actualizar**, estado «✅ Cierre completo / ⏳ pendiente», buscador de perfumes dentro del conteo y tarjetas por ubicación con distintivo **Guardado / Pendiente** y su botón grande para guardar.
+- **Asistencia**: tarjeta de jornada con distintivo **EN TURNO / FUERA DE TURNO**, temporizador grande y botones de entrada y salida, más cifras de hoy, horas de los últimos 7 días y total de jornadas. El historial se muestra en filas más claras.
+- `habibi@alpha.com` tiene los mismos permisos de administrador que `diego@alpha.com`, `luis@alpha.com` y `mau@alpha.com`, por lo que puede ver historial de ventas y el resto de secciones de administrador.
+
+## Promo de decants 2x
+
+En la pantalla **Vender**, los decants de **3 ml, 5 ml y 10 ml** tienen descuento cuando se venden **2 o más unidades** de la misma fragancia:
+
+- 3 ml: 2 × S/ 25 = **S/ 12.50 por decant**.
+- 5 ml: 2 × S/ 45 = **S/ 22.50 por decant**.
+- 10 ml: 2 × S/ 60 = **S/ 30.00 por decant**.
+
+Desde la segunda unidad, **todas** las unidades de esa fragancia llevan el precio promo (por ejemplo, 3 decants de 3 ml = S/ 37.50). Aplica a **todos los perfumes excepto** `9PM Night Out`, `Liquid Brun`, `Al Haramain Amber Oud / Gold Edition` y `Bharara`. No aplica a 2 ml ni a 30 ml.
+
+El precio sugerido se actualiza solo al cambiar la cantidad o el tamaño, tanto en el formulario como en el escáner y en el carrito. Si el trabajador edita el precio manualmente, se respeta. La promo también se muestra como aviso «🎉 Promo 2x… aplicada».
+
+## Avisos de nuevos pedidos
+
+Cuando la tienda pública registra un contacto nuevo en la tabla `contactos`, el panel avisa sin necesidad de estar en la pestaña de marketing:
+
+- Aviso en pantalla con el nombre y teléfono (solo para administradores), sonido y un contador en la pestaña **📱 Contactos Marketing**. El contador se limpia al abrir esa pestaña.
+- Se usa **Supabase Realtime** sobre `INSERT` en `contactos`, con un respaldo que consulta la tabla cada 20 segundos por si Realtime no está publicado o se pierde la conexión.
+- Estado visible en **Contactos Marketing** («🔔 Avisos activos…»). Para que funcione, la tabla `contactos` debe estar en la publicación `supabase_realtime` y la política RLS debe permitir `SELECT` a los usuarios autenticados que deban recibir el aviso. Si un usuario no tiene permiso de lectura, no se le notifica, pero el resto del panel funciona igual.

@@ -23,7 +23,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" integrity="sha384-Kk5SjBOKprEnGfyBWfD2zROFd1Cu8kwOXxG2GIhYPcoDL2rBJS9P8Ud1ZMy4412a" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/umd/zxing-browser.min.js" integrity="sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf" crossorigin="anonymous"></script>
 
-  <link rel="stylesheet" href="styles.css?v=codigo-barras-11">
+  <link rel="stylesheet" href="styles.css?v=pos-rapido-3">
 </head>
 <body>
   <main class="app-shell">
@@ -47,30 +47,42 @@
         <button type="button" onclick="actualizarVistaActual()" class="btn-sec" style="padding:6px 10px;font-size:.8rem;width:auto;margin-top:7px;">Actualizar datos</button>
       </header>
 
-      <nav class="nav-tabs" aria-label="Secciones principales">
+      <button type="button" id="btnMenuNav" class="nav-hamburguesa" aria-expanded="false" aria-controls="navTabs" onclick="toggleMenuNav()">☰ Menú de secciones</button>
+      <nav class="nav-tabs" id="navTabs" aria-label="Secciones principales">
         <button type="button" data-tab="venta" aria-current="page" onclick="mostrarTab('venta')">🛒 Vender</button>
         <button type="button" data-tab="stock" onclick="mostrarTab('stock')">📦 Inventario</button>
         <button type="button" data-tab="solicitudes" onclick="mostrarTab('solicitudes')">📝 Solicitudes <span id="badgeSolicitudes" class="nav-badge hidden">0</span></button>
         <button type="button" data-tab="cierre" onclick="mostrarTab('cierre')">🧾 Cierre de inventario</button>
         <button type="button" data-tab="historial" onclick="mostrarTab('historial')">📊 Historial y Reportes</button>
         <button type="button" data-tab="asistencia" onclick="mostrarTab('asistencia')">⏱️ Asistencia</button>
-        <button type="button" data-tab="contactos" onclick="mostrarTab('contactos')">📱 Contactos Marketing</button>
+        <button type="button" data-tab="contactos" onclick="mostrarTab('contactos')">📱 Contactos Marketing <span id="badgeContactos" class="nav-badge badge-pedido hidden">0</span></button>
       </nav>
 
       <!-- TAB VENTA -->
-      <div id="tab-venta" class="card">
-        <h3>🛒 Registrar Nueva Venta</h3>
+      <div id="tab-venta" class="card pos-tab">
+        <!-- Barra compacta: lo importante siempre a la vista, sin quitar espacio al carrito -->
+        <div class="pos-top">
+          <div class="pos-top-resumen">
+            <span class="pos-top-label">💰 Caja de hoy <span id="cajaFecha"></span></span>
+            <strong id="cajaMontoTotal">S/ 0.00</strong>
+            <span class="pos-top-ventas"><span id="cajaNumVentas">0</span> ventas</span>
+          </div>
+          <div class="pos-top-actions">
+            <button type="button" id="posCajaToggle" class="btn-sec pos-btn-chico" onclick="toggleCajaRapido(this)" aria-expanded="false">Ver caja</button>
+            <button type="button" id="btnEscanearCodigoPrincipal" class="pos-scan-btn" onclick="abrirEscanerVenta()">📷 Escanear y vender</button>
+          </div>
+        </div>
 
-        <!-- CAJA DEL DÍA: TOTALES POR MÉTODO DE PAGO -->
-        <section id="cajaDelDia" style="background: rgba(2,19,38,.4); padding:14px; border-radius:10px; border:1px solid rgba(246,240,231,.1); margin-bottom:14px;" aria-live="polite">
+        <!-- CAJA DEL DÍA: se abre solo cuando el trabajador la necesita -->
+        <section id="cajaDelDia" class="pos-caja hidden" aria-live="polite">
           <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:10px;">
-            <h4 style="margin:0; color:var(--gold-light); font-size:0.9rem;">💰 Caja de hoy <span id="cajaFecha" style="font-weight:400; color:var(--muted); font-size:0.72rem;"></span></h4>
-            <span style="font-size:0.7rem; color:var(--muted);"><span id="cajaNumVentas">0</span> ventas</span>
+            <h4 style="margin:0; color:var(--gold-light); font-size:0.9rem;">💰 Detalle de la caja de hoy</h4>
+            <span style="font-size:0.7rem; color:var(--muted);">Totales por método de pago</span>
           </div>
 
           <div style="background:rgba(246,197,70,.1); border:1px solid var(--gold); border-radius:10px; padding:12px; text-align:center; margin-bottom:10px;">
             <p style="margin:0; font-size:0.72rem; color:var(--gold-light); letter-spacing:1px;">🧮 TOTAL DEL DÍA</p>
-            <p id="cajaMontoTotal" style="margin:4px 0 0; font-size:1.6rem; font-weight:800; color:var(--gold-light); line-height:1.1;">S/ 0.00</p>
+            <p id="cajaMontoTotalDetalle" style="margin:4px 0 0; font-size:1.6rem; font-weight:800; color:var(--gold-light); line-height:1.1;">S/ 0.00</p>
           </div>
 
           <div style="display:flex; flex-wrap:wrap; gap:10px;">
@@ -106,55 +118,64 @@
           <p style="margin:8px 0 0; font-size:0.68rem; color:var(--muted);">Se actualiza al registrar o deshacer una venta.</p>
         </section>
 
-        <div style="background: rgba(2,19,38,.4); padding:14px; border-radius:10px; border:1px solid rgba(246,240,231,.1);">
-          <h4 style="margin:0 0 10px; color:var(--gold-light); font-size:0.9rem;">1. Agregar producto a la orden</h4>
-          <button type="button" id="btnEscanearCodigoPrincipal" class="btn-add btn-escaner-principal" onclick="abrirEscanerVenta()">📷 Escanear código y vender</button>
-          <p class="ayuda-escaner">Forma principal: escanea la etiqueta del perfume. El escáner se abre automáticamente al entrar aquí y después de cada producto agregado.</p>
-
-          <div class="grid-2">
-            <div class="form-group">
-              <label>Tipo de ítem</label>
-              <select id="itemTipo" onchange="actualizarOpcionesVenta()">
-                <option value="Perfume Sellado">Perfume Sellado</option>
-                <option value="Perfume Abierto">Perfume abierto (frasco entero)</option>
-                <option value="Decant">Decant (Fraccionado)</option>
-                <option value="Decant Vacío">Decant vacío</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Punto de venta (descuenta stock de aquí)</label>
-              <select id="vtaCanal">
-                <option value="Alpha Móvil" selected>Alpha Móvil</option>
-                <option value="Tienda Local">Tienda Local</option>
-                <option value="Barbería">Barbería</option>
-              </select>
+        <!-- PASO 1: elegir el perfume (un toque lo agrega) -->
+        <section class="pos-paso">
+          <div class="pos-paso-titulo">
+            <span class="pos-num">1</span>
+            <div>
+              <h4>Elige el perfume</h4>
+              <p>Toca uno y se agrega a la venta con el precio sugerido. Después ajustas cantidad o precio en el carrito.</p>
             </div>
           </div>
 
-          <!-- INVENTARIO POR UBICACIÓN: stock visible de Tienda Local, Alpha Móvil y Barbería -->
-          <div class="form-group">
-            <label>Stock por punto de venta</label>
-            <div id="resumenInventarioVenta" class="invv-resumen"></div>
+          <div class="pos-tipos" id="posTipos" role="group" aria-label="Tipo de producto">
+            <button type="button" class="pos-tipo active" data-tipo="Perfume Sellado" onclick="cambiarTipoRapido('Perfume Sellado', this)">🧴<span>Sellado</span></button>
+            <button type="button" class="pos-tipo" data-tipo="Decant" onclick="cambiarTipoRapido('Decant', this)">🧪<span>Decant</span></button>
+            <button type="button" class="pos-tipo" data-tipo="Perfume Abierto" onclick="cambiarTipoRapido('Perfume Abierto', this)">🍾<span>Abierto</span></button>
+            <button type="button" class="pos-tipo" data-tipo="Decant Vacío" onclick="cambiarTipoRapido('Decant Vacío', this)">📦<span>Vacío</span></button>
+          </div>
+          <select id="itemTipo" class="pos-hidden" onchange="actualizarOpcionesVenta()">
+            <option value="Perfume Sellado">Perfume Sellado</option>
+            <option value="Perfume Abierto">Perfume abierto (frasco entero)</option>
+            <option value="Decant">Decant (Fraccionado)</option>
+            <option value="Decant Vacío">Decant vacío</option>
+          </select>
+
+          <div class="pos-subtitulo">📍 Punto de venta (de aquí se descuenta el stock)</div>
+          <div id="resumenInventarioVenta" class="invv-resumen"></div>
+          <select id="vtaCanal" class="pos-hidden">
+            <option value="Alpha Móvil" selected>Alpha Móvil</option>
+            <option value="Tienda Local">Tienda Local</option>
+            <option value="Barbería">Barbería</option>
+          </select>
+
+          <div class="pos-buscar">
+            <input type="text" id="itemBuscador" placeholder="🔍 Buscar perfume por nombre..." oninput="filtrarPerfumesVenta()" autocomplete="off">
+            <button type="button" id="btnEscanearCodigo" class="pos-btn-scan-segundo" onclick="abrirEscanerVenta()" aria-label="Escanear código">📷</button>
           </div>
 
-          <div class="form-group">
-            <label>Buscar perfume</label>
-            <div class="search-box" style="margin:0;">
-              <input type="text" id="itemBuscador" placeholder="Escribe el nombre o la marca..." oninput="filtrarPerfumesVenta()">
-            </div>
-            <button type="button" id="btnEscanearCodigo" class="btn-sec btn-escanear" onclick="abrirEscanerVenta()">📷 Volver a escanear</button>
-            <small class="ayuda-escaner">Si la cámara no lo lee, escribe el código en el escáner y pulsa Enter.</small>
+          <div id="grpTamano" class="pos-tamanos hidden" role="group" aria-label="Tamaño del decant">
+            <button type="button" class="pos-tamano" data-tamano="2ml" onclick="elegirTamanoRapido('2ml', this)">2 ml</button>
+            <button type="button" class="pos-tamano active" data-tamano="3ml" onclick="elegirTamanoRapido('3ml', this)">3 ml</button>
+            <button type="button" class="pos-tamano" data-tamano="5ml" onclick="elegirTamanoRapido('5ml', this)">5 ml</button>
+            <button type="button" class="pos-tamano" data-tamano="10ml" onclick="elegirTamanoRapido('10ml', this)">10 ml</button>
+            <button type="button" class="pos-tamano" data-tamano="30ml" onclick="elegirTamanoRapido('30ml', this)">30 ml</button>
+            <select id="itemTamano" class="pos-hidden" onchange="mostrarPreviewPerfumeVenta()">
+              <option value="2ml">2ml</option>
+              <option value="3ml" selected>3ml</option>
+              <option value="5ml">5ml</option>
+              <option value="10ml">10ml</option>
+              <option value="30ml">30ml</option>
+            </select>
           </div>
 
-          <div class="form-group">
-            <div class="invv-cabecera">
-              <label style="margin:0;">Perfumes disponibles</label>
-              <span id="conteoInventarioVenta" aria-live="polite"></span>
-            </div>
-            <p id="inventarioVentaVacio" class="invv-aviso hidden"></p>
-            <div id="listaInventarioVenta" class="invv-lista" role="group" aria-label="Perfumes disponibles con su stock por ubicación"></div>
-            <select id="itemPerfume" class="hidden" tabindex="-1" aria-hidden="true" onchange="mostrarPreviewPerfumeVenta()"></select>
+          <div class="invv-cabecera">
+            <label>Perfumes disponibles</label>
+            <span id="conteoInventarioVenta" aria-live="polite"></span>
           </div>
+          <p id="inventarioVentaVacio" class="invv-aviso hidden"></p>
+          <div id="listaInventarioVenta" class="invv-lista" role="group" aria-label="Perfumes disponibles con su stock por ubicación"></div>
+          <select id="itemPerfume" class="pos-hidden" tabindex="-1" aria-hidden="true" onchange="mostrarPreviewPerfumeVenta()"></select>
 
           <div id="previewPerfumeVenta" class="preview-card hidden">
             <img id="prevImg" src="" alt="Perfume" onerror="this.onerror=null;this.src='https://static.vecteezy.com/system/resources/thumbnails/067/553/667/small/minimalist-graphic-illustration-of-a-bottle-useful-for-beauty-wellness-or-container-themes-simplicity-and-clean-design-enhance-visual-impact-vector.jpg'">
@@ -164,37 +185,40 @@
             </div>
           </div>
 
-          <div class="grid-2">
-            <div id="grpTamano" class="form-group hidden">
-              <label>Tamaño de decant</label>
-              <select id="itemTamano" onchange="mostrarPreviewPerfumeVenta()">
-                <option value="2ml">2ml</option>
-                <option value="3ml" selected>3ml</option>
-                <option value="5ml">5ml</option>
-                <option value="10ml">10ml</option>
-                <option value="30ml">30ml</option>
-              </select>
-            </div>
+          <div class="pos-ajustes">
             <div class="form-group">
               <label>Cantidad</label>
-              <input type="number" id="itemCantidad" value="1" min="1">
+              <input type="number" id="itemCantidad" value="1" min="1" inputmode="numeric" oninput="mostrarPreviewPerfumeVenta()">
             </div>
             <div class="form-group">
-              <label>Precio Cobrado por Unidad (S/)</label>
-              <input type="number" step="0.01" id="itemPrecio" placeholder="Ej: 25.00" oninput="actualizarMargenVistaPrevia()">
+              <label>Precio unitario (S/)</label>
+              <input type="number" step="0.01" id="itemPrecio" placeholder="Se completa solo" inputmode="decimal" oninput="actualizarMargenVistaPrevia()">
             </div>
             <div id="grpCostoAbierto" class="form-group hidden">
               <label>Costo real del frasco (S/)</label>
               <input type="number" step="0.01" min="0" id="itemCostoAbierto" placeholder="Se calcula automáticamente" oninput="actualizarMargenVistaPrevia()">
-              <small style="display:block; color:var(--muted); font-size:0.7rem; margin-top:4px;">Por defecto: costo de compra ÷ ml originales × ml restantes. Ajústalo si ya recuperaste parte del costo con decants.</small>
+              <small>Por defecto: costo de compra ÷ ml originales × ml restantes.</small>
             </div>
           </div>
 
-          <button type="button" onclick="agregarAlCarrito()" class="btn-add" style="width:100%; margin-top:6px; padding:10px;">➕ Agregar este ítem a la venta</button>
-        </div>
+          <p id="promoHint" class="promo-hint hidden" role="status"></p>
+          <button type="button" onclick="agregarAlCarrito()" class="btn-add pos-agregar">➕ Agregar ítem a la venta</button>
 
-        <div class="cart-box">
-          <h4 style="margin:0 0 10px; color:var(--ivory); border-bottom:1px solid var(--border); padding-bottom:6px;">🛍️ Detalle de la Venta Actual</h4>
+          <details class="pos-avanzado">
+            <summary>⚙️ Ayuda rápida</summary>
+            <p class="pos-ayuda">La cámara solo se abre cuando pulsas <strong>📷 Escanear y vender</strong>. Si no lee el código, escribe el código manualmente dentro del escáner. Puedes cambiar el precio antes de agregar o directamente en el carrito.</p>
+          </details>
+        </section>
+
+        <!-- PASO 2: carrito de la venta actual -->
+        <section class="pos-paso pos-carrito">
+          <div class="pos-paso-titulo">
+            <span class="pos-num">2</span>
+            <div>
+              <h4>Tu venta <span id="posCartCount" class="pos-contador">0</span></h4>
+              <p>Cambia cantidades con + y −. Puedes editar el precio de cada producto.</p>
+            </div>
+          </div>
           <div class="p15-panel">
             <span>Marklife P15 · <strong id="p15Estado" role="status">Desconectada</strong></span>
             <button type="button" id="p15Conectar" class="btn-sec">Conectar P15</button>
@@ -203,44 +227,53 @@
           </div>
           <div id="listaCarrito"><p class="empty-msg">El carrito está vacío. Agrega productos arriba.</p></div>
           <div class="cart-total" id="txtTotalVenta">Total a cobrar: S/ 0.00</div>
-        </div>
+        </section>
 
-        <form id="formVenta" style="margin-top:18px;">
-          <h4 style="margin:0 0 10px; color:var(--gold-light); font-size:0.9rem;">2. Datos del pago, envío y observaciones</h4>
-          <div class="grid-2" style="grid-template-columns:1fr;">
-            <div class="form-group">
-              <label>Método de pago</label>
-              <select id="vtaMetodoPago">
+        <!-- PASO 3: cobro -->
+        <form id="formVenta" class="pos-form">
+          <section class="pos-paso pos-cobro">
+            <div class="pos-paso-titulo">
+              <span class="pos-num">3</span>
+              <div>
+                <h4>Cobrar</h4>
+                <p>Elige cómo te pagan y confirma la venta.</p>
+              </div>
+            </div>
+            <div class="pos-pago-chips" id="posPagoChips" role="group" aria-label="Método de pago">
+              <button type="button" class="pos-pago active" data-pago="Yape" onclick="elegirPagoRapido('Yape', this)">📱<span>Yape / Plin</span></button>
+              <button type="button" class="pos-pago" data-pago="Efectivo" onclick="elegirPagoRapido('Efectivo', this)">💵<span>Efectivo</span></button>
+              <button type="button" class="pos-pago" data-pago="Tarjeta" onclick="elegirPagoRapido('Tarjeta', this)">💳<span>Tarjeta</span></button>
+              <select id="vtaMetodoPago" class="pos-hidden">
                 <option value="Yape">Yape / Plin</option>
                 <option value="Efectivo">Efectivo</option>
                 <option value="Tarjeta">Tarjeta</option>
               </select>
             </div>
-          </div>
-
-          <!-- CAMPO NOTAS/OBSERVACIONES DE LA VENTA -->
-          <div class="form-group" style="margin-top:6px;">
-            <label>📝 Observaciones / Notas de la venta (Opcional)</label>
-            <textarea id="vtaNotas" placeholder="Ej: Cliente solicitó envío urgente por Olva, coordinó entrega en San Isidro, etc."></textarea>
-          </div>
-
-          <div class="form-group" style="margin-top:10px;">
-            <button type="button" onclick="abrirModalQRYape()" class="btn-yape" style="padding:10px; font-size:0.85rem;">📱 Ver QR de Yape para Cobro</button>
-          </div>
-
-          <div class="form-group" style="margin-top:8px;">
-            <button type="button" onclick="abrirModalQRTienda()" style="padding:10px; font-size:0.85rem; background:linear-gradient(135deg, #0b1c33, #152942); border-color:var(--gold); color:var(--ivory);">🌐 Mostrar QR de la tienda online (ALPHA Store)</button>
-          </div>
-
-          <div class="form-group" style="margin-top:8px;">
-            <label>📸 Foto del Comprobante / Pantalla de Yape (Opcional)</label>
-            <input type="file" id="vtaFotoComprobante" accept="image/*" capture="environment" onchange="previsualizarComprobante(event)">
-            <div id="previewComprobanteContainer" class="hidden" style="margin-top:10px; text-align:center;">
-              <img id="imgComprobantePreview" src="" alt="Comprobante" style="max-width:180px; max-height:220px; border-radius:8px; border:1px solid var(--gold);">
+            <div class="pos-qr-actions">
+              <button type="button" onclick="abrirModalQRYape()" class="btn-yape">📱 Ver QR de Yape</button>
+              <button type="button" onclick="abrirModalQRTienda()">🌐 Mostrar QR de la tienda</button>
             </div>
-          </div>
+            <details class="pos-detalles">
+              <summary>📝 Notas y comprobante (opcional)</summary>
+              <div class="form-group">
+                <label>Observaciones de la venta</label>
+                <textarea id="vtaNotas" placeholder="Ej: envío urgente por Olva, entrega coordinada, etc."></textarea>
+              </div>
+              <div class="form-group">
+                <label>📸 Foto del comprobante / pantalla de Yape</label>
+                <input type="file" id="vtaFotoComprobante" accept="image/*" capture="environment" onchange="previsualizarComprobante(event)">
+                <div id="previewComprobanteContainer" class="hidden"><img id="imgComprobantePreview" src="" alt="Comprobante"></div>
+              </div>
+            </details>
+          </section>
 
-          <button type="submit" id="btnSubmitVenta" style="margin-top:12px; font-size:1rem; padding:14px;">✅ Procesar Venta Completa</button>
+          <div class="pos-paybar">
+            <div class="pos-paybar-total">
+              <small>Total a cobrar</small>
+              <strong id="posTotalSticky">S/ 0.00</strong>
+            </div>
+            <button type="submit" id="btnSubmitVenta">💳 Confirmar venta</button>
+          </div>
         </form>
         <section id="ticketVentaReciente" class="hidden" style="margin-top:12px;" aria-live="polite">
           <p id="ticketVentaEstado"></p>
@@ -363,33 +396,40 @@
           </button>
         </div>
         
-        <div class="inventory-toolbar">
-          <div class="search-box">
-            <input type="text" id="inputBusqueda" placeholder="Buscar producto por nombre..." oninput="filtrarInventario()">
+        <div class="inv-controles">
+          <div class="inventory-toolbar">
+            <div class="search-box">
+              <input type="text" id="inputBusqueda" placeholder="🔍 Buscar producto por nombre..." oninput="filtrarInventario()">
+            </div>
+            <div class="inventory-sort">
+              <label for="ordenInventario">Ordenar</label>
+              <select id="ordenInventario" onchange="filtrarInventario()">
+                <option value="prioridad">Prioridad (alertas primero)</option>
+                <option value="nombre" selected>Nombre (A–Z)</option>
+                <option value="stock_asc">Menor stock</option>
+                <option value="stock_desc">Mayor stock</option>
+                <option value="precio_asc">Menor precio</option>
+                <option value="precio_desc">Mayor precio</option>
+              </select>
+            </div>
+            <div class="inv-vista-toggle" role="group" aria-label="Vista del inventario">
+              <button type="button" id="btnVistaTarjetas" class="active" onclick="cambiarVistaInventario('tarjetas', this)">▦ Tarjetas</button>
+              <button type="button" id="btnVistaLista" onclick="cambiarVistaInventario('lista', this)">☰ Lista</button>
+            </div>
+            <button type="button" class="btn-sec inv-actualizar" onclick="actualizarVistaActual()">🔄 Actualizar</button>
           </div>
-          <div class="inventory-sort">
-            <label for="ordenInventario">Ordenar</label>
-            <select id="ordenInventario" onchange="filtrarInventario()">
-              <option value="prioridad">Prioridad (alertas primero)</option>
-              <option value="nombre" selected>Nombre (A–Z)</option>
-              <option value="stock_asc">Menor stock</option>
-              <option value="stock_desc">Mayor stock</option>
-              <option value="precio_asc">Menor precio</option>
-              <option value="precio_desc">Mayor precio</option>
-            </select>
+
+          <div class="inv-filter-chips">
+            <button type="button" id="chipTodos" class="chip-btn active" aria-pressed="true" onclick="filtrarCategoriaChip('TODOS', this)">🌐 Todos</button>
+            <button type="button" id="chipSellado" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('SELLADO', this)">🧴 Sellados</button>
+            <button type="button" id="chipDecant" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('DECANT', this)">🧪 Abiertos p/ Decant</button>
+            <button type="button" id="chipVacio" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('VACIO', this)">📦 Envases Vacíos</button>
+            <button type="button" id="chipBajo" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('BAJO', this)">⚠️ Por agotarse</button>
+            <button type="button" id="chipAgotado" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('AGOTADO', this)">⛔ Agotados</button>
           </div>
-        </div>
 
-        <div class="inv-filter-chips">
-          <button type="button" id="chipTodos" class="chip-btn active" aria-pressed="true" onclick="filtrarCategoriaChip('TODOS', this)">🌐 Todos</button>
-          <button type="button" id="chipSellado" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('SELLADO', this)">🧴 Sellados</button>
-          <button type="button" id="chipDecant" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('DECANT', this)">🧪 Abiertos p/ Decant</button>
-          <button type="button" id="chipVacio" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('VACIO', this)">📦 Envases Vacíos</button>
-          <button type="button" id="chipBajo" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('BAJO', this)">⚠️ Por agotarse</button>
-          <button type="button" id="chipAgotado" class="chip-btn" aria-pressed="false" onclick="filtrarCategoriaChip('AGOTADO', this)">⛔ Agotados</button>
+          <div class="inv-ubicacion-chips" id="chipsUbicacion" role="group" aria-label="Filtrar inventario por ubicación"></div>
         </div>
-
-        <div class="inv-ubicacion-chips" id="chipsUbicacion" role="group" aria-label="Filtrar inventario por ubicación"></div>
 
         <div id="gridInventario" class="inv-grid">Cargando catálogo...</div>
       </div>
@@ -409,89 +449,139 @@
 
       <!-- TAB HISTORIAL -->
       <div id="tab-historial" class="card hidden">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-          <h3 style="margin:0;">📊 Historial y Análisis de Ventas</h3>
-          <button id="btnExportarExcel" onclick="exportarExcel()" class="btn-add hidden" style="padding:8px 14px; font-size:0.8rem; background:linear-gradient(135deg, #107c41, #084e28); border-color:#21a366;">📊 Excel de ventas e inventario (.xlsx)</button>
+        <div class="hist-head">
+          <h3>📊 Historial y Análisis de Ventas</h3>
+          <button id="btnExportarExcel" onclick="exportarExcel()" class="btn-add hidden">📊 Excel de ventas e inventario (.xlsx)</button>
         </div>
 
-        <div class="report-filters" aria-label="Filtrar reportes por fecha">
-          <div><label for="fechaReporteDesde">Desde</label><input type="date" id="fechaReporteDesde" onchange="cargarHistorial()"></div>
-          <div><label for="fechaReporteHasta">Hasta</label><input type="date" id="fechaReporteHasta" onchange="cargarHistorial()"></div>
-          <button type="button" class="btn-sec" onclick="limpiarFiltroFechas()">Limpiar fechas</button>
+        <div class="hist-kpis">
+          <div class="hist-kpi"><small>💰 Total cobrado</small><strong id="histTotal">S/ 0.00</strong></div>
+          <div class="hist-kpi"><small>🧾 Ventas</small><strong id="histVentas">0</strong></div>
+          <div class="hist-kpi"><small>🎫 Ticket promedio</small><strong id="histTicket">S/ 0.00</strong></div>
+          <div class="hist-kpi hist-kpi-admin" id="histKpiGanancia"><small>✨ Ganancia neta</small><strong id="histGanancia">S/ 0.00</strong></div>
         </div>
 
-        <!-- GRÁFICO 1: DIARIO DE VENTAS -->
-        <div class="chart-container">
-          <h4 id="txtTituloGrafico" style="margin:0 0 10px; color:var(--gold-light); font-size:0.9rem; text-align:center;">📈 Rendimiento Diario vs Metas</h4>
-          <div id="controlesMetasAdmin" class="hidden" style="display:flex; justify-content:center; align-items:end; flex-wrap:wrap; gap:8px; margin:0 0 12px;">
-            <div><label for="fechaMetaDiaria" style="display:block; font-size:0.75rem;">Fecha de la meta</label><input type="date" id="fechaMetaDiaria" onchange="cargarMetaEnFormulario()"></div>
-            <div><label for="montoMetaDiaria" style="display:block; font-size:0.75rem;">Meta (S/)</label><input type="number" id="montoMetaDiaria" min="0" step="0.01" value="500" style="width:110px;"></div>
-            <button type="button" class="btn-sec" onclick="guardarMetaDiaria()">Guardar meta</button>
-            <button type="button" class="btn-sec" onclick="quitarMetaDiaria()">Restablecer día</button>
-            <div><label for="fechaEquilibrioDiario" style="display:block; font-size:0.75rem;">Fecha del punto de equilibrio</label><input type="date" id="fechaEquilibrioDiario" onchange="cargarEquilibrioEnFormulario()"></div>
-            <div><label for="montoEquilibrioDiario" style="display:block; font-size:0.75rem;">Punto de equilibrio (S/)</label><input type="number" id="montoEquilibrioDiario" min="0" step="0.01" value="140" style="width:110px;"></div>
-            <button type="button" class="btn-sec" onclick="guardarPuntoEquilibrioDiario()">Guardar punto</button>
-            <button type="button" class="btn-sec" onclick="quitarPuntoEquilibrioDiario()">Restablecer punto</button>
+        <div class="hist-controles">
+          <div class="hist-rangos" role="group" aria-label="Rangos rápidos de fecha">
+            <button type="button" data-rango="hoy" onclick="aplicarRangoHistorial('hoy', this)">Hoy</button>
+            <button type="button" data-rango="ayer" onclick="aplicarRangoHistorial('ayer', this)">Ayer</button>
+            <button type="button" data-rango="7" onclick="aplicarRangoHistorial('7', this)">7 días</button>
+            <button type="button" data-rango="30" onclick="aplicarRangoHistorial('30', this)">30 días</button>
+            <button type="button" data-rango="todo" onclick="aplicarRangoHistorial('todo', this)">Todo</button>
           </div>
-          <div class="grafico-controles" role="group" aria-label="Vista del gráfico de ventas">
-            <label for="vistaGrafico" style="align-self:center; font-size:0.75rem; color:var(--muted);">Ver:</label>
-            <select id="vistaGrafico" onchange="cambiarVistaGrafico(this.value)" style="max-width:280px;">
-              <option value="ventas-dia">💰 Ventas por día</option>
-              <option value="ventas-semana">🗓️ Ventas por semana</option>
-              <option value="margen-dia" class="opcion-admin">📈 Margen por día</option>
-              <option value="margen-semana" class="opcion-admin">📈 Margen por semana</option>
-              <option value="ubicaciones">🏪 Totales por ubicación</option>
-            </select>
+          <div class="report-filters" aria-label="Filtrar reportes por fecha">
+            <div><label for="fechaReporteDesde">Desde</label><input type="date" id="fechaReporteDesde" onchange="cargarHistorial()"></div>
+            <div><label for="fechaReporteHasta">Hasta</label><input type="date" id="fechaReporteHasta" onchange="cargarHistorial()"></div>
+            <button type="button" class="btn-sec" onclick="limpiarFiltroFechas()">Limpiar fechas</button>
           </div>
-          <p id="resumenCanalesGrafico" role="status" aria-live="polite" style="margin:0 0 8px; text-align:center; font-size:0.75rem; color:var(--muted);"></p>
-          <p id="avisoClicGrafico" style="margin:0 0 8px; text-align:center; font-size:0.68rem; color:var(--muted);">👆 Toca una barra para abrir el cierre de caja de ese día</p>
-          <canvas id="chartVentasDiarias" height="180"></canvas>
+          <div class="hist-buscar">
+            <input type="text" id="histBuscador" placeholder="🔍 Buscar producto, vendedor o nota..." oninput="filtrarHistorialTexto()" autocomplete="off">
+          </div>
         </div>
 
-        <!-- GRÁFICO 2: COMPARATIVA POR TRABAJADOR -->
-        <div class="chart-container">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <h4 style="margin:0; color:var(--gold-light); font-size:0.9rem;">👥 Ventas Totales por Trabajador / Vendedor</h4>
-            <select id="selectFiltroVendedor" onchange="actualizarGraficoVendedores()" style="width:auto; padding:4px 8px; font-size:0.75rem;">
-              <option value="TODOS">Todo el Historial</option>
-              <option value="HOY">Solo Ventas de Hoy</option>
-            </select>
-          </div>
-          <canvas id="chartVentasVendedor" height="180"></canvas>
+        <div class="hist-seccion-head">
+          <h3>📋 Ventas por día</h3>
+          <span>Toca un día para ver el cierre y cada venta</span>
         </div>
-
-        <div id="resumenMasVendidos" class="chart-container" aria-live="polite"></div>
-
-        <h3 style="margin:20px 0 10px;">📋 Cierre Diario de Cajas</h3>
         <div id="listaVentas">Cargando historial...</div>
+
+        <details class="hist-analisis" id="histAnalisis">
+          <summary>📈 Ver análisis y reportes <span>gráficos, vendedores y más vendidos</span></summary>
+
+          <!-- GRÁFICO 1: DIARIO DE VENTAS -->
+          <div class="chart-container">
+            <h4 id="txtTituloGrafico" style="margin:0 0 10px; color:var(--gold-light); font-size:0.9rem; text-align:center;">📈 Rendimiento Diario vs Metas</h4>
+            <div id="controlesMetasAdmin" class="hidden" style="display:flex; justify-content:center; align-items:end; flex-wrap:wrap; gap:8px; margin:0 0 12px;">
+              <div><label for="fechaMetaDiaria" style="display:block; font-size:0.75rem;">Fecha de la meta</label><input type="date" id="fechaMetaDiaria" onchange="cargarMetaEnFormulario()"></div>
+              <div><label for="montoMetaDiaria" style="display:block; font-size:0.75rem;">Meta (S/)</label><input type="number" id="montoMetaDiaria" min="0" step="0.01" value="500" style="width:110px;"></div>
+              <button type="button" class="btn-sec" onclick="guardarMetaDiaria()">Guardar meta</button>
+              <button type="button" class="btn-sec" onclick="quitarMetaDiaria()">Restablecer día</button>
+              <div><label for="fechaEquilibrioDiario" style="display:block; font-size:0.75rem;">Fecha del punto de equilibrio</label><input type="date" id="fechaEquilibrioDiario" onchange="cargarEquilibrioEnFormulario()"></div>
+              <div><label for="montoEquilibrioDiario" style="display:block; font-size:0.75rem;">Punto de equilibrio (S/)</label><input type="number" id="montoEquilibrioDiario" min="0" step="0.01" value="140" style="width:110px;"></div>
+              <button type="button" class="btn-sec" onclick="guardarPuntoEquilibrioDiario()">Guardar punto</button>
+              <button type="button" class="btn-sec" onclick="quitarPuntoEquilibrioDiario()">Restablecer punto</button>
+            </div>
+            <div class="grafico-controles" role="group" aria-label="Vista del gráfico de ventas">
+              <label for="vistaGrafico" style="align-self:center; font-size:0.75rem; color:var(--muted);">Ver:</label>
+              <select id="vistaGrafico" onchange="cambiarVistaGrafico(this.value)" style="max-width:280px;">
+                <option value="ventas-dia">💰 Ventas por día</option>
+                <option value="ventas-semana">🗓️ Ventas por semana</option>
+                <option value="margen-dia" class="opcion-admin">📈 Margen por día</option>
+                <option value="margen-semana" class="opcion-admin">📈 Margen por semana</option>
+                <option value="ubicaciones">🏪 Totales por ubicación</option>
+              </select>
+            </div>
+            <p id="resumenCanalesGrafico" role="status" aria-live="polite" style="margin:0 0 8px; text-align:center; font-size:0.75rem; color:var(--muted);"></p>
+            <p id="avisoClicGrafico" style="margin:0 0 8px; text-align:center; font-size:0.68rem; color:var(--muted);">👆 Toca una barra para abrir el cierre de caja de ese día</p>
+            <canvas id="chartVentasDiarias" height="180"></canvas>
+          </div>
+
+          <!-- GRÁFICO 2: COMPARATIVA POR TRABAJADOR -->
+          <div class="chart-container">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <h4 style="margin:0; color:var(--gold-light); font-size:0.9rem;">👥 Ventas Totales por Trabajador / Vendedor</h4>
+              <select id="selectFiltroVendedor" onchange="actualizarGraficoVendedores()" style="width:auto; padding:4px 8px; font-size:0.75rem;">
+                <option value="TODOS">Todo el Historial</option>
+                <option value="HOY">Solo Ventas de Hoy</option>
+              </select>
+            </div>
+            <canvas id="chartVentasVendedor" height="180"></canvas>
+          </div>
+
+          <div id="resumenMasVendidos" class="chart-container" aria-live="polite"></div>
+        </details>
       </div>
 
       <!-- TAB CIERRE DE INVENTARIO -->
       <div id="tab-cierre" class="card hidden">
-        <h3 style="margin-top:0;">🧾 Cierre diario por ubicación</h3>
-        <p style="color:var(--muted);">Registra y edita las cantidades al final del día. Cada ubicación tiene su cierre independiente.</p>
-        <div class="report-filters"><div><label for="fechaCierreInventario">Día del cierre</label><input type="date" id="fechaCierreInventario" onchange="cargarCierreInventario()"></div></div>
-        <small id="estadoCierreInventario" style="display:block;margin-top:8px;color:var(--muted);"></small>
-        <div id="cierresInventarioPorUbicacion" style="display:grid;gap:12px;margin-top:12px;"></div>
-        <div id="eventosInventarioCierre" style="margin-top:14px;"></div>
+        <div class="cierre-head">
+          <div>
+            <h3>🧾 Cierre diario por ubicación</h3>
+            <p>Cuenta los perfumes sellados y guarda el resultado de cada local. Puedes editar y volver a guardar.</p>
+          </div>
+          <div class="cierre-head-acciones">
+            <label for="fechaCierreInventario">Día del cierre</label>
+            <input type="date" id="fechaCierreInventario" onchange="cargarCierreInventario()">
+            <button type="button" class="btn-sec" onclick="irCierreHoy()">Hoy</button>
+            <button type="button" class="btn-sec" onclick="cargarCierreInventario()">🔄 Actualizar</button>
+          </div>
+        </div>
+        <p id="estadoCierreInventario" class="estado-cierre" role="status">Cargando cierres…</p>
+        <div class="cierre-buscar">
+          <input type="text" id="cierreBuscador" placeholder="🔍 Buscar perfume en el conteo..." oninput="filtrarCierreProductos()" autocomplete="off">
+        </div>
+        <div id="cierresInventarioPorUbicacion"></div>
+        <div id="eventosInventarioCierre"></div>
       </div>
 
       <!-- TAB ASISTENCIA -->
       <div id="tab-asistencia" class="card hidden">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-          <h3 style="margin:0;">⏱️ Control de Asistencia</h3>
-          <button id="btnExportarAsistencia" onclick="exportarAsistenciaExcel()" class="btn-add hidden" style="padding:8px 14px; font-size:0.8rem; background:linear-gradient(135deg, #107c41, #084e28); border-color:#21a366;">📊 Reporte Asistencia (.xlsx)</button>
+        <div class="asis-head">
+          <h3>⏱️ Control de Asistencia</h3>
+          <button id="btnExportarAsistencia" onclick="exportarAsistenciaExcel()" class="btn-add hidden">📊 Reporte Asistencia (.xlsx)</button>
         </div>
 
-        <div class="timer-card">
-          <h4 style="margin:0; color:var(--ivory);">Registro de Jornada de Hoy</h4>
-          <p id="txtEstadoJornada" style="margin:6px 0 10px; font-size:0.85rem;">Cargando estado...</p>
+        <div class="asis-kpis">
+          <div class="asis-kpi"><small>Hoy</small><strong id="asisKpiHoy">0</strong><span>registros</span></div>
+          <div class="asis-kpi"><small>Últimos 7 días</small><strong id="asisKpiHoras">0 h</strong><span>trabajadas</span></div>
+          <div class="asis-kpi"><small>Historial</small><strong id="asisKpiTotal">0</strong><span>jornadas</span></div>
+        </div>
+
+        <div class="asis-jornada">
+          <div class="asis-jornada-cabecera">
+            <span id="asisBadge" class="asis-badge fuera">FUERA DE TURNO</span>
+            <p id="txtEstadoJornada">Cargando estado...</p>
+          </div>
           <div id="timerDisplay" class="timer-display">00:00:00</div>
-          <button id="btnMarcarIngreso" onclick="marcarIngresoTrabajo()" style="background:linear-gradient(135deg, #28a745, #1e7e34); border-color:#28a745; font-size:1rem; padding:12px;">▶️ Inicio de Trabajo (Marcar Entrada)</button>
-          <button id="btnMarcarSalida" onclick="marcarSalidaTrabajo()" class="hidden" style="background:linear-gradient(135deg, #dc3545, #bd2130); border-color:#dc3545; font-size:1rem; padding:12px;">⏹️ Marcar Salida del Trabajo</button>
+          <p class="asis-ayuda">Marca tu entrada al llegar y tu salida al terminar la jornada.</p>
+          <button id="btnMarcarIngreso" class="asis-btn entrada" onclick="marcarIngresoTrabajo()">▶️ Marcar entrada</button>
+          <button id="btnMarcarSalida" class="asis-btn salida hidden" onclick="marcarSalidaTrabajo()">⏹️ Marcar salida</button>
         </div>
 
-        <h4 style="margin:20px 0 10px; color:var(--gold-light);">📋 Registros de Asistencia Recientes</h4>
+        <div class="asis-seccion-head">
+          <h4>📋 Registros recientes</h4>
+          <button type="button" class="btn-sec" onclick="cargarEstadoAsistencia()">🔄 Actualizar</button>
+        </div>
         <div id="listaAsistencia">Cargando historial de asistencia...</div>
       </div>
 
@@ -507,6 +597,7 @@
             <button type="button" class="btn-sec" onclick="cargarContactosMarketing()">🔄 Actualizar</button>
           </div>
         </div>
+        <p id="estadoNotificacionesPedidos" class="aviso-notificaciones" role="status">🔔 Avisos de nuevos pedidos: activándose…</p>
         <div class="contactos-stats" id="statsContactos"></div>
         <div class="contactos-filtros">
           <div class="search-box" style="margin:0;">
@@ -720,7 +811,7 @@
   <script src="ticket.js?v=catprinter-compacto-5"></script>
   <script src="../product-metadata.js"></script>
   <script src="../decant-pricing.js"></script>
-  <script src="app.js?v=codigo-barras-22"></script>
+  <script src="app.js?v=codigo-barras-24"></script>
 </body>
 </html>
 
