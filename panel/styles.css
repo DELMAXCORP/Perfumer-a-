@@ -972,6 +972,73 @@
 .nav-tabs { display: none !important; }
 .nav-tabs.abierto { display: flex !important; }
 
+/* Modal de cambio de ubicación: más rápido y claro */
+.traslado-modal { max-height: 94vh; overflow-y: auto; padding: 18px 20px; }
+.traslado-modal .traslado-icono { width: 38px; height: 38px; margin-bottom: 4px; font-size: 1.1rem; }
+.traslado-modal .traslado-opcion { min-height: 76px; padding: 9px 11px; }
+.traslado-modal .traslado-opcion strong { font-size: 1.15rem; }
+.traslado-paso { margin: 9px 0 5px; color: var(--gold-light); font-size: .74rem; font-weight: 700; }
+.traslado-modal .traslado-nombre { margin-bottom: 2px; }
+.traslado-modal .traslado-resumen { margin: 9px 0; padding: 8px 11px; }
+.traslado-opcion.sin-stock { opacity: .4; pointer-events: none; }
+.traslado-destinos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.traslado-destino { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: auto; min-height: 52px; margin: 0; padding: 6px 4px; background: rgba(2,19,38,.45); border: 1px solid rgba(246,240,231,.2); color: var(--ivory); font-size: 1rem; }
+.traslado-destino span { font-size: .68rem; font-weight: 600; }
+.traslado-destino.activo { border-color: var(--gold-light); background: rgba(201,144,54,.2); box-shadow: inset 0 -2px 0 var(--gold-light); }
+.traslado-destino.activo span { color: var(--gold-light); }
+.traslado-destino.desactivado { opacity: .35; }
+.traslado-cantidad-rapida { display: grid; grid-template-columns: 46px 1fr 46px auto; gap: 6px; align-items: center; }
+.traslado-cantidad-rapida button { width: auto; min-height: 48px; margin: 0; padding: 0; font-size: 1.2rem; }
+.traslado-cantidad-rapida input { min-height: 48px; text-align: center; font-weight: 700; font-size: 1.15rem; }
+.traslado-cantidad-rapida .traslado-todo { padding: 0 12px; font-size: .78rem; background: transparent; border-color: var(--gold); color: var(--gold-light); }
+.traslado-maximo { display: block; margin-top: 5px; color: var(--muted); font-size: .72rem; }
+.traslado-resumen strong { font-size: .82rem; line-height: 1.4; }
+.traslado-resumen strong span { color: var(--gold-light); font-size: 1rem; }
+@media (max-width: 420px) {
+  .traslado-destino span { font-size: .6rem; }
+  .traslado-cantidad-rapida { grid-template-columns: 42px 1fr 42px; }
+  .traslado-cantidad-rapida .traslado-todo { grid-column: 1 / -1; min-height: 40px; }
+}
+
+/* Dos carros + botón de traslado en la tarjeta del inventario */
+.inventory-product { display: flex; flex-direction: column; align-items: stretch; padding: 0; margin: 0; overflow: hidden; text-align: left; color: var(--ivory); background: rgba(2,19,38,.68); border: 1px solid var(--border); cursor: default; }
+.inventory-product .invc-abrir { display: flex; flex-direction: column; align-items: stretch; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.inventory-product .invc-abrir:hover { filter: none; transform: none; }
+.invc-mover { width: 100%; min-height: 42px; margin: 0; padding: 8px 10px; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: rgba(201,144,54,.13); color: var(--gold-light); font-size: .76rem; }
+#gridInventario.vista-lista .inventory-product { flex-direction: column; }
+#gridInventario.vista-lista .invc-abrir { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 9px 11px; }
+#gridInventario.vista-lista .invc-mover { min-height: 34px; padding: 4px 10px; font-size: .7rem; }
+.invv-resumen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.traslado-destinos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.traslado-reciente { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; padding: 10px 12px; border: 1px solid rgba(133,184,143,.45); border-radius: 10px; background: rgba(133,184,143,.12); color: #bfe6c7; font-size: .76rem; line-height: 1.35; }
+.traslado-reciente span { flex: 1 1 220px; }
+.traslado-reciente button { width: auto; min-height: 40px; margin: 0; padding: 6px 12px; font-size: .74rem; }
+.traslado-reciente .btn-sec { padding: 6px 9px; }
+
+/* Asignación de ubicación por trabajador */
+.pos-ubicacion-bloqueo { margin: 0 0 10px; padding: 9px 11px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(201,144,54,.14); color: var(--gold-light); font-size: .74rem; line-height: 1.35; }
+.asis-asignacion { margin: 14px 0; padding: 14px; border: 1px solid var(--gold); border-radius: 12px; background: rgba(201,144,54,.08); }
+.asis-asignacion-head h4 { margin: 0 0 4px; color: var(--gold-light); font-size: .92rem; }
+.asis-asignacion-head p { margin: 0 0 12px; color: var(--muted); font-size: .73rem; line-height: 1.4; }
+.asis-asignacion-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.asis-asignacion-form .form-group, .asis-asignacion-form > div { margin: 0; }
+.asis-asignacion-botones { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.asis-asignacion-botones button { flex: 1 1 150px; width: auto; min-height: 44px; margin: 0; padding: 8px; font-size: .76rem; }
+.asis-asignaciones-lista { display: grid; gap: 6px; margin-top: 12px; }
+.asis-asignacion-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: rgba(2,19,38,.45); }
+.asis-asignacion-row > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.asis-asignacion-row strong { font-size: .8rem; overflow-wrap: anywhere; }
+.asis-asignacion-row small { color: var(--muted); font-size: .64rem; }
+.asis-asignacion-acciones { display: flex; gap: 6px; }
+.asis-asignacion-acciones button { width: auto; min-height: 38px; margin: 0; padding: 6px 10px; font-size: .72rem; }
+@media (max-width: 620px) {
+  .asis-asignacion-form { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .invv-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .traslado-destinos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Cierre de inventario */
 .cierre-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
 .cierre-head h3 { margin: 0 0 4px; font-size: 1.05rem; }

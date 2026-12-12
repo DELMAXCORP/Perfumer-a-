@@ -79,6 +79,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       document.getElementById('previewComprobanteContainer').classList.add('hidden');
       gruposAbiertosInventario = []; perfumesRegaloFiltrados = [];
       inventarioVentaGrupos = []; grupoSeleccionadoVenta = null;
+      ocultarTrasladoReciente();
+      ubicacionAsignada = null;
+      asignacionesCache = [];
+      aplicarRestriccionUbicacion();
       detenerNotificacionesPedidos();
       alertasInventarioActuales = []; ubicacionFiltroActual = null; categoriaFiltroActual = 'TODOS'; soloConStockInventario = false;
       edicionImagenProducto = null;
@@ -179,6 +183,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     const pedidosVistosIds = new Set();
     let pedidosInicializados = false;
     let pedidosNuevosSinVer = 0;
+
+    // Asignación de ubicación por trabajador (la gestiona un administrador).
+    let ubicacionAsignada = null;
+    let asignacionesCache = [];
     let alertasInventarioActuales = [];
     let procesandoVenta = false;
     let perfumesRegaloFiltrados = [];
@@ -342,12 +350,13 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     }
 
     function canalDeVenta(ubicacionVenta) {
-      return String(ubicacionVenta || '').replace(/\s*\([^()]*\)\s*$/, '').trim() || 'Otro';
+      return normalizarUbicacion(String(ubicacionVenta || '').replace(/\s*\([^()]*\)\s*$/, '').trim());
     }
 
     const CANALES_CAJA = [
       { clave: 'Tienda Local', id: 'cajaEfectivoLocal' },
-      { clave: 'Alpha Móvil', id: 'cajaEfectivoMovil' },
+      { clave: 'Alpha Móvil 1', id: 'cajaEfectivoMovil' },
+      { clave: 'Alpha Móvil 2', id: 'cajaEfectivoMovil2' },
       { clave: 'Barbería', id: 'cajaEfectivoBarberia' }
     ];
 
@@ -402,7 +411,13 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     }
 
     const IMG_DEFAULT = 'https://static.vecteezy.com/system/resources/thumbnails/067/553/667/small/minimalist-graphic-illustration-of-a-bottle-useful-for-beauty-wellness-or-container-themes-simplicity-and-clean-design-enhance-visual-impact-vector.jpg';
-    const UBICACIONES_INVENTARIO = ['Tienda Local', 'Alpha Móvil', 'Barbería'];
+    const UBICACIONES_INVENTARIO = ['Tienda Local', 'Alpha Móvil 1', 'Alpha Móvil 2', 'Barbería'];
+
+    // Los registros antiguos decían solo "Alpha Móvil"; se leen como el carro 1.
+    function normalizarUbicacion(valor) {
+      const texto = String(valor || '').trim();
+      return texto === 'Alpha Móvil' ? 'Alpha Móvil 1' : (texto || 'Tienda Local');
+    }
 
     function esAdmin() {
       return usuarioActual && ADMIN_EMAILS.map(e => e.toLowerCase()).includes(usuarioActual.email.toLowerCase());
@@ -525,6 +540,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
 
       await restaurarBorradorVenta();
       if (epochInicio !== datos.privateCache.epoch || !usuarioActual) return;
+      await cargarUbicacionAsignada();
       document.getElementById('histKpiGanancia')?.classList.toggle('hidden', !esAdmin());
       marcarRangoHistorial('todo');
       aplicarVistaInventarioGuardada();
@@ -570,6 +586,121 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       boton.textContent = '☰ Menú de secciones';
     }
 
+    async function cargarUbicacionAsignada() {
+      ubicacionAsignada = null;
+      if (!usuarioActual) return;
+      try {
+        const { data, error } = await client.from('vendedores_ubicacion')
+          .select('ubicacion').eq('email', String(usuarioActual.email).toLowerCase()).maybeSingle();
+        if (!error && data && UBICACIONES_INVENTARIO.includes(data.ubicacion)) ubicacionAsignada = data.ubicacion;
+      } catch (_) { /* Si la tabla aún no existe, el panel sigue funcionando sin restricción. */ }
+      aplicarRestriccionUbicacion();
+    }
+
+    function aplicarRestriccionUbicacion() {
+      const campo = document.getElementById('vtaCanal');
+      const aviso = document.getElementById('posUbicacionBloqueo');
+      const resumen = document.getElementById('resumenInventarioVenta');
+      if (ubicacionAsignada) {
+        if (campo) campo.value = ubicacionAsignada;
+        if (resumen) resumen.classList.add('hidden');
+        if (aviso) {
+          aviso.textContent = `📍 Vendiendo desde: ${ubicacionAsignada}. Un administrador asignó tu ubicación; no puedes cambiarla al vender.`;
+          aviso.classList.remove('hidden');
+        }
+      } else {
+        if (resumen) resumen.classList.remove('hidden');
+        if (aviso) aviso.classList.add('hidden');
+      }
+    }
+
+    async function cargarAsignaciones() {
+      const panel = document.getElementById('panelAsignacion');
+      if (!esAdmin()) { panel?.classList.add('hidden'); return; }
+      if (!panel) return;
+      if (!panel) return;
+      panel.classList.remove('hidden');
+      const lista = document.getElementById('listaAsignaciones');
+      try {
+        const { data, error } = await client.from('vendedores_ubicacion')
+          .select('email,ubicacion,actualizado_en').order('email');
+        if (error) throw error;
+        asignacionesCache = data || [];
+        renderizarAsignaciones();
+      } catch (error) {
+        asignacionesCache = [];
+        if (lista) lista.innerHTML = '<p class="contactos-error">No se pudo cargar. Ejecuta el script SQL de asignación de ubicación.</p>';
+      }
+    }
+
+    function renderizarAsignaciones() {
+      const lista = document.getElementById('listaAsignaciones');
+      const datalist = document.getElementById('listaCorreosTrabajadores');
+      if (!lista) return;
+      const correos = new Set(asignacionesCache.map(item => item.email));
+      (listaVentasCache || []).forEach(venta => { if (venta.vendedor_email) correos.add(venta.vendedor_email); });
+      (listaAsistenciaCache || []).forEach(registro => { if (registro.vendedor_email) correos.add(registro.vendedor_email); });
+      if (datalist) datalist.innerHTML = [...correos].map(correo => `<option value="${escaparHTML(correo)}"></option>`).join('');
+      if (!asignacionesCache.length) {
+        lista.innerHTML = '<p class="empty-msg">Sin asignaciones guardadas. Elige un trabajador y una ubicación para empezar.</p>';
+        return;
+      }
+      lista.innerHTML = asignacionesCache.map(item => `
+        <div class="asis-asignacion-row">
+          <div><strong>${escaparHTML(item.email)}</strong><small>${item.actualizado_en ? 'Actualizado: ' + new Date(item.actualizado_en).toLocaleString('es-PE') : ''}</small></div>
+          <span class="badge badge-ok">${escaparHTML(item.ubicacion)}</span>
+          <div class="asis-asignacion-acciones">
+            <button type="button" class="btn-sec" onclick="editarAsignacionTrabajador('${escaparHTML(item.email)}', '${escaparHTML(item.ubicacion)}')">✏️ Cambiar</button>
+            <button type="button" class="btn-del" onclick="quitarAsignacionTrabajador('${escaparHTML(item.email)}')">🗑️ Quitar</button>
+          </div>
+        </div>`).join('');
+    }
+
+    function editarAsignacionTrabajador(email, ubicacion) {
+      const campoCorreo = document.getElementById('asignarCorreo');
+      const campoUbicacion = document.getElementById('asignarUbicacion');
+      if (campoCorreo) campoCorreo.value = email;
+      if (campoUbicacion) campoUbicacion.value = ubicacion;
+      campoCorreo?.focus();
+    }
+
+    async function guardarAsignacionTrabajador() {
+      if (!esAdmin()) return alert('Solo un administrador puede asignar ubicaciones.');
+      const email = String(document.getElementById('asignarCorreo').value || '').trim().toLowerCase();
+      const ubicacion = document.getElementById('asignarUbicacion').value;
+      if (!email || !email.includes('@')) return mostrarAviso('Escribe un correo válido.', 'error');
+      if (!UBICACIONES_INVENTARIO.includes(ubicacion)) return mostrarAviso('Elige una ubicación válida.', 'error');
+      const boton = document.getElementById('btnGuardarAsignacion');
+      boton.disabled = true;
+      try {
+        const { error } = await client.from('vendedores_ubicacion').upsert({
+          email, ubicacion, actualizado_por: String(usuarioActual.email).toLowerCase(), actualizado_en: new Date().toISOString()
+        }, { onConflict: 'email' });
+        if (error) throw error;
+        mostrarAviso(`${email} ahora trabaja en ${ubicacion}.`, 'success');
+        if (email === String(usuarioActual.email).toLowerCase()) await cargarUbicacionAsignada();
+        await cargarAsignaciones();
+      } catch (error) {
+        mostrarAviso('No se guardó la asignación: ' + (error.message || error), 'error');
+      } finally { boton.disabled = false; }
+    }
+
+    async function quitarAsignacionTrabajador(emailDelListado) {
+      if (!esAdmin()) return alert('Solo un administrador puede asignar ubicaciones.');
+      const email = String(emailDelListado || document.getElementById('asignarCorreo').value || '').trim().toLowerCase();
+      if (!email) return mostrarAviso('Escribe el correo del trabajador.', 'error');
+      if (!confirm(`¿Quitar la asignación de ubicación de ${email}? Podrá elegir libremente al vender.`)) return;
+      try {
+        const { error } = await client.from('vendedores_ubicacion').delete().eq('email', email);
+        if (error) throw error;
+        if (email === String(usuarioActual.email).toLowerCase()) { ubicacionAsignada = null; aplicarRestriccionUbicacion(); }
+        mostrarAviso('Asignación quitada.', 'success');
+        await cargarAsignaciones();
+      } catch (error) {
+        mostrarAviso('No se pudo quitar la asignación: ' + (error.message || error), 'error');
+      }
+    }
+
     function mostrarTab(tab) {
       const secciones = ['venta', 'stock', 'solicitudes', 'cierre', 'historial', 'asistencia', 'contactos'];
       if (!secciones.includes(tab)) return;
@@ -581,7 +712,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       cerrarMenuNav();
       if (tab === 'historial') cargarHistorial();
       if (tab === 'stock' || tab === 'venta') {
-        void Promise.resolve(cargarProductos());
+        void Promise.resolve(cargarProductos()).then(aplicarRestriccionUbicacion);
       }
       if (tab === 'venta') cargarCajaDelDia();
       if (tab === 'solicitudes') cargarSolicitudes();
@@ -593,7 +724,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           else boton.removeAttribute('aria-current');
         }
       });
-      if (tab === 'asistencia') cargarEstadoAsistencia();
+      if (tab === 'asistencia') { cargarEstadoAsistencia(); cargarAsignaciones(); }
       if (tab === 'cierre') cargarCierreInventario();
       if (tab === 'contactos') {
         pedidosNuevosSinVer = 0;
@@ -608,7 +739,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
 
     async function cargarProductos() {
       const prods = await leerLista('productos', () => client.from('productos').select(PRODUCTOS_COLUMNAS).order('id', { ascending: false }));
-      listaProductos = prods || [];
+      listaProductos = (prods || []).map(producto => ({ ...producto, ubicacion_stock: normalizarUbicacion(producto.ubicacion_stock) }));
       carritoVenta.forEach(item => {
         if (item.tipo === 'Decant') {
           item.costo_unitario = recalcularCostoDecant(item, listaProductos);
@@ -695,7 +826,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       });
       if (respuestaProductos.error) contStock.innerHTML = '<p>No se pudo cargar el stock sellado.</p>';
       else {
-        const productos = respuestaProductos.data || [];
+        const productos = (respuestaProductos.data || []).map(producto => ({ ...producto, ubicacion_stock: normalizarUbicacion(producto.ubicacion_stock) }));
         contStock.innerHTML = UBICACIONES_INVENTARIO.map((ubicacion, index) => {
           const cierre = cierres.find(item => item.ubicacion === ubicacion);
           const guardado = Array.isArray(cierre?.inventario) ? cierre.inventario : [];
@@ -1095,7 +1226,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           gruposAbiertos.set(clave, grupo);
           resultado.push(grupo);
         }
-        const ubicacion = UBICACIONES_INVENTARIO.includes(producto.ubicacion_stock) ? producto.ubicacion_stock : 'Tienda Local';
+        const ubicacion = UBICACIONES_INVENTARIO.includes(normalizarUbicacion(producto.ubicacion_stock)) ? normalizarUbicacion(producto.ubicacion_stock) : 'Tienda Local';
         const cantidadBotellas = Math.max(0, Number(producto.stock) || 0);
         const ml = Number(producto.ml_restantes ?? (cantidadBotellas * (parseInt(producto.tamano) || 100)));
         grupo.porUbicacion[ubicacion].stock += cantidadBotellas;
@@ -1113,8 +1244,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     const UMBRAL_BAJO_SELLADO = 2;
     const UMBRAL_BAJO_ENVASE = 5;
     const UMBRAL_BAJO_ML = 25;
-    const ICONOS_UBICACION = { 'Tienda Local': '🏠', 'Alpha Móvil': '🚐', 'Barbería': '💈' };
-    const NOMBRES_CORTOS_UBICACION = { 'Tienda Local': 'Local', 'Alpha Móvil': 'Móvil', 'Barbería': 'Barbería' };
+    const ICONOS_UBICACION = { 'Tienda Local': '🏠', 'Alpha Móvil 1': '🚐', 'Alpha Móvil 2': '🚐', 'Barbería': '💈' };
+    const NOMBRES_CORTOS_UBICACION = { 'Tienda Local': 'Local', 'Alpha Móvil 1': 'Móvil 1', 'Alpha Móvil 2': 'Móvil 2', 'Barbería': 'Barbería' };
 
     function esLiquidoInventario(p) {
       return p.esGrupoAbierto || p.tipo === 'Perfume para Decant';
@@ -1301,24 +1432,27 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           }).join('');
           const badge = estado.clave === 'ok' ? '' : `<span class="invc-badge ${estado.clave}">${estado.texto}</span>`;
           const resumen = estado.clave === 'agotado'
-            ? 'Sin stock en las 3 ubicaciones'
+            ? 'Sin stock en las 4 ubicaciones'
             : esLiquido
               ? `${p.stock} ${p.stock === 1 ? 'frasco abierto' : 'frascos abiertos'} · ${Math.round(p.ml)} ml`
               : `${p.stock} ${p.stock === 1 ? 'unidad' : 'unidades'} en total`;
           return `
-            <button type="button" class="product-card inventory-product estado-${estado.clave}" onclick="abrirModalInventario('grupo', ${grupoIdx})" aria-label="Ver ${escaparHTML(p.nombre)} y administrar inventario. ${estado.texto}">
-              <span class="invc-imagen">
-                <img width="360" height="360" class="inventory-card-image" src="${escaparHTML(datos.thumbnail(p.imagen_url) || IMG_DEFAULT)}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
-                ${badge}
-              </span>
-              <span class="inventory-card-info">
-                <strong class="inventory-card-name">${escaparHTML(p.nombre)}</strong>
-                <span class="inventory-card-type">${p.esGrupoAbierto ? 'Abierto' : 'Sellado'} · ${escaparHTML(p.tamano)}</span>
-                <span class="invc-resumen${estado.clave === 'agotado' ? ' sin-stock' : ''}">${resumen}</span>
-                <span class="inventory-card-locations">${ubicaciones}</span>
-                <span class="inventory-card-total">${precioTexto} <span>Gestionar ›</span></span>
-              </span>
-            </button>
+            <div class="product-card inventory-product estado-${estado.clave}">
+              <button type="button" class="invc-abrir" onclick="abrirModalInventario('grupo', ${grupoIdx})" aria-label="Ver ${escaparHTML(p.nombre)} y administrar inventario. ${estado.texto}">
+                <span class="invc-imagen">
+                  <img width="360" height="360" class="inventory-card-image" src="${escaparHTML(datos.thumbnail(p.imagen_url) || IMG_DEFAULT)}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+                  ${badge}
+                </span>
+                <span class="inventory-card-info">
+                  <strong class="inventory-card-name">${escaparHTML(p.nombre)}</strong>
+                  <span class="inventory-card-type">${p.esGrupoAbierto ? 'Abierto' : 'Sellado'} · ${escaparHTML(p.tamano)}</span>
+                  <span class="invc-resumen${estado.clave === 'agotado' ? ' sin-stock' : ''}">${resumen}</span>
+                  <span class="inventory-card-locations">${ubicaciones}</span>
+                  <span class="inventory-card-total">${precioTexto} <span>Gestionar ›</span></span>
+                </span>
+              </button>
+              <button type="button" class="invc-mover" onclick="moverPerfumeAbierto(${grupoIdx})">↔️ Mover a otro carro / local</button>
+            </div>
           `;
         }
 
@@ -1332,22 +1466,24 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         }).join('');
         const badge = estado.clave === 'ok' ? '' : `<span class="invc-badge ${estado.clave}">${estado.texto}</span>`;
         const resumenEnvase = estado.clave === 'agotado'
-          ? 'Sin stock en las 3 ubicaciones'
+          ? 'Sin stock en las 4 ubicaciones'
           : `${p.stock} ${p.stock === 1 ? 'envase' : 'envases'} en total`;
         return `
-          <button type="button" class="product-card inventory-product estado-${estado.clave}" onclick="abrirModalInventario('producto', ${p.id})" aria-label="Ver ${escaparHTML(p.nombre)} y administrar inventario. ${estado.texto}">
-            <span class="invc-imagen">
-              <img width="360" height="360" class="inventory-card-image" src="${escaparHTML(datos.thumbnail(p.imagen_url) || IMG_DEFAULT)}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
-              ${badge}
-            </span>
-            <span class="inventory-card-info">
-              <strong class="inventory-card-name">${escaparHTML(p.nombre)}</strong>
-              <span class="inventory-card-type">Envase · ${escaparHTML(p.tamano || '')}</span>
-              <span class="invc-resumen${estado.clave === 'agotado' ? ' sin-stock' : ''}">${resumenEnvase}</span>
-              <span class="inventory-card-locations">${ubicaciones}</span>
-              <span class="inventory-card-total">${precioTexto} <span>Gestionar ›</span></span>
-            </span>
-          </button>
+          <div class="product-card inventory-product estado-${estado.clave}">
+            <button type="button" class="invc-abrir" onclick="abrirModalInventario('producto', ${p.id})" aria-label="Ver ${escaparHTML(p.nombre)} y administrar inventario. ${estado.texto}">
+              <span class="invc-imagen">
+                <img width="360" height="360" class="inventory-card-image" src="${escaparHTML(datos.thumbnail(p.imagen_url) || IMG_DEFAULT)}" alt="${escaparHTML(p.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+                ${badge}
+              </span>
+              <span class="inventory-card-info">
+                <strong class="inventory-card-name">${escaparHTML(p.nombre)}</strong>
+                <span class="inventory-card-type">Envase · ${escaparHTML(p.tamano || '')}</span>
+                <span class="invc-resumen${estado.clave === 'agotado' ? ' sin-stock' : ''}">${resumenEnvase}</span>
+                <span class="inventory-card-locations">${ubicaciones}</span>
+                <span class="inventory-card-total">${precioTexto} <span>Gestionar ›</span></span>
+              </span>
+            </button>
+          </div>
         `;
       }).join('');
       if (contGrid.dataset.alphaHtml !== stockHTML) {
@@ -1357,6 +1493,17 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     }
 
     let grupoTrasladoActual = null;
+    let ultimoTraslado = null;
+    let temporizadorDeshacerTraslado = null;
+
+    const SUFIJOS_TRASLADO = ['Local', 'Movil', 'Movil2', 'Barberia'];
+
+    function maximoTraslado() {
+      const grupo = gruposAbiertosInventario[grupoTrasladoActual];
+      const origen = document.querySelector('input[name="trasladoOrigen"]:checked')?.value;
+      if (!grupo || !origen) return 0;
+      return (grupo.porUbicacion[origen]?.filas || []).reduce((total, fila) => total + Math.max(0, Number(fila.stock) || 0), 0);
+    }
 
     function moverPerfumeAbierto(grupoIdx) {
       const grupo = gruposAbiertosInventario[grupoIdx];
@@ -1364,16 +1511,23 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       grupoTrasladoActual = grupoIdx;
       document.getElementById('trasladoTitulo').innerText = grupo.esGrupoAbierto ? 'Mover perfume abierto' : 'Mover perfume sellado';
       document.getElementById('trasladoNombre').innerText = `${grupo.nombre} · ${grupo.tamano}`;
+      let primerOrigen = null;
       UBICACIONES_INVENTARIO.forEach((u, i) => {
-        document.getElementById(`trasladoStock${['Local','Movil','Barberia'][i]}`).innerText = grupo.porUbicacion[u].stock;
-        document.getElementById(`trasladoOrigen${['Local','Movil','Barberia'][i]}`).checked = i === 0 ? grupo.porUbicacion[u].stock > 0 : false;
+        const stock = Math.max(0, Number(grupo.porUbicacion[u]?.stock) || 0);
+        const input = document.getElementById(`trasladoOrigen${SUFIJOS_TRASLADO[i]}`);
+        document.getElementById(`trasladoStock${SUFIJOS_TRASLADO[i]}`).innerText = stock;
+        if (input) { input.disabled = stock <= 0; input.checked = false; }
+        input?.closest('.traslado-opcion')?.classList.toggle('sin-stock', stock <= 0);
+        if (stock > 0 && !primerOrigen) primerOrigen = u;
       });
-      if (!grupo.porUbicacion['Tienda Local'].stock) document.getElementById('trasladoOrigenMovil').checked = grupo.porUbicacion['Alpha Móvil'].stock > 0;
-      if (!grupo.porUbicacion['Tienda Local'].stock && !grupo.porUbicacion['Alpha Móvil'].stock) document.getElementById('trasladoOrigenBarberia').checked = true;
+      if (primerOrigen) {
+        const input = document.getElementById(`trasladoOrigen${SUFIJOS_TRASLADO[UBICACIONES_INVENTARIO.indexOf(primerOrigen)]}`);
+        if (input) input.checked = true;
+      }
       document.getElementById('trasladoCantidad').value = 1;
       const botonTraslado = document.getElementById('btnConfirmarTraslado');
-      botonTraslado.disabled = false;
-      botonTraslado.innerText = 'Confirmar traslado';
+      botonTraslado.disabled = true;
+      botonTraslado.textContent = 'Confirmar traslado';
       document.getElementById('modalTrasladoStock').classList.remove('hidden');
       actualizarFormularioTraslado();
       document.getElementById('trasladoCantidad').focus();
@@ -1384,33 +1538,143 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       grupoTrasladoActual = null;
     }
 
+    function elegirDestinoTraslado(destino, boton) {
+      const origen = document.querySelector('input[name="trasladoOrigen"]:checked')?.value;
+      const select = document.getElementById('trasladoDestinoSelect');
+      if (!select || !destino) return;
+      if (destino === origen) return mostrarAviso('El destino debe ser distinto del origen.', 'error');
+      select.value = destino;
+      actualizarFormularioTraslado();
+    }
+
+    function sincronizarDestinosTraslado() {
+      const origen = document.querySelector('input[name="trasladoOrigen"]:checked')?.value;
+      const destino = document.getElementById('trasladoDestinoSelect')?.value;
+      document.querySelectorAll('#trasladoDestinos .traslado-destino').forEach(boton => {
+        const esOrigen = boton.dataset.destino === origen;
+        boton.classList.toggle('activo', boton.dataset.destino === destino);
+        boton.classList.toggle('desactivado', esOrigen);
+        boton.disabled = esOrigen;
+        boton.setAttribute('aria-pressed', String(boton.dataset.destino === destino));
+      });
+    }
+
+    function cambiarCantidadTraslado(cambio) {
+      const maximo = maximoTraslado();
+      const campo = document.getElementById('trasladoCantidad');
+      const actual = Number(campo.value) || 1;
+      campo.value = String(Math.min(maximo || 1, Math.max(1, actual + cambio)));
+      validarCantidadTraslado();
+    }
+
+    function moverTodoTraslado() {
+      const campo = document.getElementById('trasladoCantidad');
+      campo.value = String(Math.max(1, maximoTraslado()));
+      validarCantidadTraslado();
+    }
+
     function actualizarFormularioTraslado() {
-      const grupo = gruposAbiertosInventario[grupoTrasladoActual];
       const origen = document.querySelector('input[name="trasladoOrigen"]:checked')?.value;
       const destinoSelect = document.getElementById('trasladoDestinoSelect');
       if (destinoSelect) [...destinoSelect.options].forEach(option => { option.disabled = option.value === origen; });
-      if (destinoSelect?.value === origen) destinoSelect.value = UBICACIONES_INVENTARIO.find(u => u !== origen);
-      const destino = destinoSelect?.value;
-      const filas = !grupo || !origen ? [] : (grupo.porUbicacion[origen]?.filas || []);
-      const disponibles = filas.reduce((total, fila) => total + Math.max(0, Number(fila.stock) || 0), 0);
+      if (destinoSelect && (!destinoSelect.value || destinoSelect.value === origen)) {
+        destinoSelect.value = UBICACIONES_INVENTARIO.find(u => u !== origen) || '';
+      }
+      const disponibles = maximoTraslado();
       const cantidad = document.getElementById('trasladoCantidad');
-      document.getElementById('trasladoDestino').innerText = destino || 'Selecciona un origen';
-      document.getElementById('trasladoMaximo').innerText = origen ? `Máximo disponible: ${disponibles} ${disponibles === 1 ? 'frasco' : 'frascos'}` : 'Selecciona una ubicación para ver el stock disponible.';
+      document.getElementById('trasladoMaximo').innerText = origen
+        ? `Disponibles: ${disponibles} ${disponibles === 1 ? 'frasco' : 'frascos'}`
+        : 'Selecciona una ubicación para ver el stock disponible.';
       cantidad.max = disponibles || 1;
       if (Number(cantidad.value) > disponibles) cantidad.value = disponibles || 1;
+      sincronizarDestinosTraslado();
       validarCantidadTraslado();
     }
 
     function validarCantidadTraslado() {
-      const grupo = gruposAbiertosInventario[grupoTrasladoActual];
       const origen = document.querySelector('input[name="trasladoOrigen"]:checked')?.value;
-      const filas = !grupo || !origen ? [] : (grupo.porUbicacion[origen]?.filas || []);
-      const disponibles = filas.reduce((total, fila) => total + Math.max(0, Number(fila.stock) || 0), 0);
+      const destino = document.getElementById('trasladoDestinoSelect')?.value;
       const cantidad = Number(document.getElementById('trasladoCantidad').value);
-      document.getElementById('btnConfirmarTraslado').disabled = !origen || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > disponibles;
+      const disponibles = maximoTraslado();
+      const sinConexion = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const valido = !!origen && !!destino && destino !== origen
+        && Number.isInteger(cantidad) && cantidad >= 1 && cantidad <= disponibles && !sinConexion;
+      const boton = document.getElementById('btnConfirmarTraslado');
+      boton.disabled = !valido;
+      boton.textContent = sinConexion
+        ? 'Sin conexión: no se puede registrar'
+        : valido
+          ? `Confirmar: ${cantidad} ${cantidad === 1 ? 'frasco' : 'frascos'} → ${destino}`
+          : 'Confirmar traslado';
+      const resumen = document.getElementById('trasladoDestino');
+      if (resumen) {
+        resumen.innerHTML = origen && destino
+          ? `${ICONOS_UBICACION[origen]} ${escaparHTML(origen)} <span>→</span> ${ICONOS_UBICACION[destino]} ${escaparHTML(destino)} · ${cantidad || 1} ${cantidad === 1 ? 'frasco' : 'frascos'}`
+          : 'Selecciona un origen';
+      }
+    }
+
+    function ocultarTrasladoReciente() {
+      if (temporizadorDeshacerTraslado) { clearTimeout(temporizadorDeshacerTraslado); temporizadorDeshacerTraslado = null; }
+      ultimoTraslado = null;
+      document.getElementById('trasladoReciente')?.classList.add('hidden');
+    }
+
+    function mostrarTrasladoReciente(datos) {
+      ultimoTraslado = datos;
+      const aviso = document.getElementById('trasladoReciente');
+      const texto = document.getElementById('trasladoRecienteTexto');
+      if (!aviso || !texto) return;
+      texto.textContent = `✅ ${datos.cantidad} ${datos.cantidad === 1 ? 'frasco movido' : 'frascos movidos'} de ${datos.origen} a ${datos.destino} · ${datos.nombre}`;
+      aviso.classList.remove('hidden');
+      if (temporizadorDeshacerTraslado) clearTimeout(temporizadorDeshacerTraslado);
+      temporizadorDeshacerTraslado = setTimeout(ocultarTrasladoReciente, 5 * 60 * 1000);
+    }
+
+    async function deshacerTraslado() {
+      const datos = ultimoTraslado;
+      if (!datos) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return alert('Sin conexión a internet. No se puede deshacer el traslado ahora.');
+      }
+      if (!confirm(`¿Deshacer el traslado de ${datos.cantidad} ${datos.cantidad === 1 ? 'frasco' : 'frascos'} de ${datos.origen} a ${datos.destino}?`)) return;
+      try {
+        for (const cambio of [...datos.cambios].reverse()) {
+          if (cambio.tipo === 'mover') {
+            const { error } = await client.from('productos').update({ ubicacion_stock: datos.origen })
+              .eq('id', cambio.id).eq('ubicacion_stock', datos.destino);
+            if (error) throw error;
+          } else {
+            const { error: errorBorrado } = await client.from('productos').delete().eq('id', cambio.nuevoId);
+            if (errorBorrado) throw errorBorrado;
+            const campos = { stock: cambio.stockAnterior };
+            if (cambio.mlAnterior !== undefined) campos.ml_restantes = cambio.mlAnterior;
+            const { error: errorRestaurar } = await client.from('productos').update(campos).eq('id', cambio.id);
+            if (errorRestaurar) throw errorRestaurar;
+          }
+        }
+        await registrarMovimientoInventario({
+          producto_id: datos.cambios.map(cambio => String(cambio.id)).join(','),
+          producto_nombre: datos.nombre,
+          producto_tipo: datos.tipo,
+          producto_tamano: datos.tamano,
+          tipo_movimiento: 'ajuste',
+          cantidad: datos.cantidad,
+          ubicacion_origen: datos.destino,
+          ubicacion_destino: datos.origen
+        });
+        ocultarTrasladoReciente();
+        mostrarAviso('Traslado deshecho. Los frascos volvieron a su ubicación original.', 'success');
+        await cargarTodo();
+      } catch (error) {
+        alert('No se pudo deshacer el traslado: ' + (error.message || error));
+      }
     }
 
     async function confirmarTrasladoPerfume() {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return alert('Sin conexión a internet. El traslado NO se registró. Espera a tener señal y vuelve a confirmarlo.');
+      }
       const grupo = gruposAbiertosInventario[grupoTrasladoActual];
       if (!grupo) return cerrarModalTrasladoStock();
       const origen = document.querySelector('input[name="trasladoOrigen"]:checked')?.value;
@@ -1514,6 +1778,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         cantidad,
         ubicacion_origen: origen,
         ubicacion_destino: destino
+      });
+      mostrarTrasladoReciente({
+        cantidad, origen, destino, nombre: grupo.nombre,
+        tipo: grupo.tipo, tamano: grupo.tamano, cambios
       });
       alert(`Se movieron ${cantidad} frasco(s) de ${origen} a ${destino}.`);
       if (errorMovimiento) alert('El traslado se completó, pero no se registró en el historial. Ejecuta database/inventario-movimientos.sql.');
@@ -2040,9 +2308,10 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (!perfumeSelladoObj || perfumeSelladoObj.stock < 1) return alert('No hay stock disponible para abrir.');
       aperturasEnProceso.add(llaveApertura);
       try {
-        const ubicacionElegida = prompt(`¿Dónde estará el frasco abierto de "${perfumeSelladoObj.nombre}"?\n\n1. Tienda Local\n2. Alpha Móvil\n3. Barbería`, '1');
+        const ubicacionElegida = prompt(`¿Dónde estará el frasco abierto de "${perfumeSelladoObj.nombre}"?\n\n1. Tienda Local\n2. Alpha Móvil 1\n3. Alpha Móvil 2\n4. Barbería`, '1');
         if (ubicacionElegida === null) return;
-        const ubicacion = ubicacionElegida.trim() === '1' ? 'Tienda Local' : ubicacionElegida.trim() === '2' ? 'Alpha Móvil' : ubicacionElegida.trim() === '3' ? 'Barbería' : null;
+        const opcionesUbicacion = { '1': 'Tienda Local', '2': 'Alpha Móvil 1', '3': 'Alpha Móvil 2', '4': 'Barbería' };
+        const ubicacion = opcionesUbicacion[ubicacionElegida.trim()] || null;
         if (!ubicacion) return alert('Selecciona 1, 2 o 3 para elegir una ubicación válida.');
 
         const stockAnterior = Number(perfumeSelladoObj.stock);
@@ -2509,7 +2778,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           });
         }
         const grupo = grupos.get(clave);
-        const ubicacion = UBICACIONES_INVENTARIO.includes(producto.ubicacion_stock) ? producto.ubicacion_stock : 'Tienda Local';
+        const ubicacion = UBICACIONES_INVENTARIO.includes(normalizarUbicacion(producto.ubicacion_stock)) ? normalizarUbicacion(producto.ubicacion_stock) : 'Tienda Local';
         const datosUbicacion = grupo.porUbicacion[ubicacion] || (grupo.porUbicacion[ubicacion] = { stock: 0, ml: 0, filas: [] });
         const cantidad = Number(producto.stock) || 0;
         datosUbicacion.stock += cantidad;
@@ -2547,7 +2816,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function renderizarResumenInventarioVenta(ctx) {
       const contenedor = document.getElementById('resumenInventarioVenta');
       if (!contenedor) return;
-      const iconos = { 'Tienda Local': '🏠', 'Alpha Móvil': '🚐', 'Barbería': '💈' };
+      const iconos = { 'Tienda Local': '🏠', 'Alpha Móvil 1': '🚐', 'Alpha Móvil 2': '🚐', 'Barbería': '💈' };
       const totales = Object.fromEntries(UBICACIONES_INVENTARIO.map(u => [u, { stock: 0, ml: 0 }]));
       inventarioVentaGrupos.forEach(grupo => UBICACIONES_INVENTARIO.forEach(u => {
         const datosUbicacion = grupo.porUbicacion[u];
@@ -2579,8 +2848,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       const aviso = document.getElementById('inventarioVentaVacio');
       const conteo = document.getElementById('conteoInventarioVenta');
       if (!contenedor) return;
-      const iconos = { 'Tienda Local': '🏠', 'Alpha Móvil': '🚐', 'Barbería': '💈' };
-      const etiquetas = { 'Tienda Local': 'Local', 'Alpha Móvil': 'Móvil', 'Barbería': 'Barbería' };
+      const iconos = { 'Tienda Local': '🏠', 'Alpha Móvil 1': '🚐', 'Alpha Móvil 2': '🚐', 'Barbería': '💈' };
+      const etiquetas = { 'Tienda Local': 'Local', 'Alpha Móvil 1': 'Móvil 1', 'Alpha Móvil 2': 'Móvil 2', 'Barbería': 'Barbería' };
       const nombresTipo = {
         'Perfume Sellado': 'perfumes sellados',
         'Perfume para Decant': ctx.modo === 'Decant' ? 'frascos para decantar' : 'frascos abiertos',
@@ -2680,12 +2949,15 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     function carritoCompatibleConCanal(canal) {
       return !carritoVenta.some(item => {
         const producto = listaProductos.find(p => String(p.id) === String(item.producto_id));
-        const ubicacionItem = item.ubicacion_stock || producto?.ubicacion_stock || 'Tienda Local';
+        const ubicacionItem = normalizarUbicacion(item.ubicacion_stock || producto?.ubicacion_stock || 'Tienda Local');
         return ubicacionItem !== canal;
       });
     }
 
     function elegirCanalVenta(ubicacion) {
+      if (ubicacionAsignada) {
+        return mostrarAviso(`Tu ubicación asignada es ${ubicacionAsignada}. Pide a un administrador si necesitas cambiarla.`, 'error');
+      }
       const campo = document.getElementById('vtaCanal');
       if (!UBICACIONES_INVENTARIO.includes(ubicacion) || campo.value === ubicacion) return;
       if (!carritoCompatibleConCanal(ubicacion)) {
@@ -2709,6 +2981,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }
       // Los envases vacíos no dependen de la ubicación: no cambiamos el punto de venta.
       if (destino !== campo.value && !ctx.esEnvase) {
+        if (ubicacionAsignada) {
+          return mostrarAviso(`Ese perfume no está registrado en ${ubicacionAsignada}. No puedes venderlo desde otra ubicación.`, 'error');
+        }
         if (!carritoCompatibleConCanal(destino)) {
           return alert(`Ese perfume solo tiene stock en ${destino}. Retira del carrito los productos de otra ubicación para venderlo desde ahí.`);
         }
@@ -3811,6 +4086,12 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       campo.addEventListener('input', guardarBorradorVenta);
       campo.addEventListener('change', () => {
         if (id === 'vtaCanal') {
+          if (ubicacionAsignada && campo.value !== ubicacionAsignada) {
+            campo.value = ubicacionAsignada;
+            mostrarAviso(`Tu ubicación asignada es ${ubicacionAsignada}. No puedes vender desde otra.`, 'error');
+            guardarBorradorVenta();
+            return;
+          }
           if (!carritoCompatibleConCanal(campo.value)) {
             const primerItem = carritoVenta[0];
             const producto = listaProductos.find(p => String(p.id) === String(primerItem.producto_id));
@@ -3905,7 +4186,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (!catalogo || !catalogo.length) {
         const prods = await leerLista('productos', () => client.from('productos').select(PRODUCTOS_COLUMNAS).order('id', { ascending: false }));
         if (revision !== historialRevision) return;
-        catalogo = prods || [];
+        catalogo = (prods || []).map(producto => ({ ...producto, ubicacion_stock: normalizarUbicacion(producto.ubicacion_stock) }));
         listaProductos = catalogo;
       }
 
@@ -4018,7 +4299,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         const notaCierre = notasCierreCache[clave] || '';
         const efectivoDia = grupo.metodos.Efectivo || 0;
         const efectivoLocalDia = grupo.efectivoPorCanal['Tienda Local'] || 0;
-        const efectivoMovilDia = grupo.efectivoPorCanal['Alpha Móvil'] || 0;
+        const efectivoMovil1Dia = grupo.efectivoPorCanal['Alpha Móvil 1'] || 0;
+        const efectivoMovil2Dia = grupo.efectivoPorCanal['Alpha Móvil 2'] || 0;
         const efectivoBarberiaDia = grupo.efectivoPorCanal['Barbería'] || 0;
         const chipCierre = (etiqueta, monto) => `<span style="background:rgba(2,19,38,.6); border:1px solid var(--border); border-radius:6px; padding:6px 10px; font-size:.75rem; color:var(--muted);">${etiqueta} <strong style="color:var(--ivory);">S/ ${monto.toFixed(2)}</strong></span>`;
         const chipsMetodosDia = [
@@ -4034,7 +4316,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
             <p style="margin:10px 0 6px; font-size:.75rem; color:var(--muted);">💵 Efectivo recibido por punto de venta</p>
             <div style="display:flex; flex-wrap:wrap; gap:8px;">
               ${chipCierre('🏪 Tienda Local', efectivoLocalDia)}
-              ${chipCierre('🚐 Alpha Móvil', efectivoMovilDia)}
+              ${chipCierre('🚐 Móvil 1', efectivoMovil1Dia)}
+              ${chipCierre('🚐 Móvil 2', efectivoMovil2Dia)}
               ${chipCierre('💈 Barbería', efectivoBarberiaDia)}
             </div>
             <p style="margin:10px 0 0; font-size:.85rem;"><strong style="color:#a3e6af;">💵 Efectivo que debe haber en caja este día: S/ ${efectivoDia.toFixed(2)}</strong></p>
@@ -4183,7 +4466,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     // Ubicaciones del gráfico de ventas, con su color fijo en las barras.
     const CANALES_GRAFICO = [
       { clave: 'Tienda Local', color: '#7fbf8e' },
-      { clave: 'Alpha Móvil', color: '#7ea8d8' },
+      { clave: 'Alpha Móvil 1', color: '#7ea8d8' },
+      { clave: 'Alpha Móvil 2', color: '#5f9bd6' },
       { clave: 'Barbería', color: '#e2b156' }
     ];
     let modoGrafico = 'ventas';
@@ -5866,6 +6150,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }
       mostrarAviso(`${cantidad} ${cantidad === 1 ? 'etiqueta única impresa' : 'etiquetas únicas impresas'} (${origen}): ${codigos[0]}${codigos.length > 1 ? ` … ${codigos[codigos.length - 1]}` : ''}.`, 'success');
     }
+
+    window.addEventListener('online', () => { if (!document.getElementById('modalTrasladoStock').classList.contains('hidden')) validarCantidadTraslado(); });
+    window.addEventListener('offline', () => { if (!document.getElementById('modalTrasladoStock').classList.contains('hidden')) validarCantidadTraslado(); });
 
     // Los gráficos se dibujan cuando el análisis se abre, para que tengan el ancho real.
     document.getElementById('histAnalisis')?.addEventListener('toggle', evento => {

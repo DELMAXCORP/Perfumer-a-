@@ -23,7 +23,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" integrity="sha384-Kk5SjBOKprEnGfyBWfD2zROFd1Cu8kwOXxG2GIhYPcoDL2rBJS9P8Ud1ZMy4412a" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/umd/zxing-browser.min.js" integrity="sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf" crossorigin="anonymous"></script>
 
-  <link rel="stylesheet" href="styles.css?v=pos-rapido-3">
+  <link rel="stylesheet" href="styles.css?v=pos-rapido-6">
 </head>
 <body>
   <main class="app-shell">
@@ -107,8 +107,12 @@
               <p id="cajaEfectivoLocal" style="margin:3px 0 0; font-size:0.95rem; font-weight:800; color:var(--ivory);">S/ 0.00</p>
             </div>
             <div style="flex:1 1 110px; background:rgba(46,160,90,.08); border:1px solid rgba(46,160,90,.3); border-radius:8px; padding:8px; text-align:center;">
-              <p style="margin:0; font-size:0.7rem; color:#7fd49b;">🚐 Alpha Móvil</p>
+              <p style="margin:0; font-size:0.7rem; color:#7fd49b;">🚐 Móvil 1</p>
               <p id="cajaEfectivoMovil" style="margin:3px 0 0; font-size:0.95rem; font-weight:800; color:var(--ivory);">S/ 0.00</p>
+            </div>
+            <div style="flex:1 1 110px; background:rgba(46,160,90,.08); border:1px solid rgba(46,160,90,.3); border-radius:8px; padding:8px; text-align:center;">
+              <p style="margin:0; font-size:0.7rem; color:#7fd49b;">🚐 Móvil 2</p>
+              <p id="cajaEfectivoMovil2" style="margin:3px 0 0; font-size:0.95rem; font-weight:800; color:var(--ivory);">S/ 0.00</p>
             </div>
             <div style="flex:1 1 110px; background:rgba(46,160,90,.08); border:1px solid rgba(46,160,90,.3); border-radius:8px; padding:8px; text-align:center;">
               <p style="margin:0; font-size:0.7rem; color:#7fd49b;">💈 Barbería</p>
@@ -142,9 +146,11 @@
           </select>
 
           <div class="pos-subtitulo">📍 Punto de venta (de aquí se descuenta el stock)</div>
+          <p id="posUbicacionBloqueo" class="pos-ubicacion-bloqueo hidden" role="status"></p>
           <div id="resumenInventarioVenta" class="invv-resumen"></div>
           <select id="vtaCanal" class="pos-hidden">
-            <option value="Alpha Móvil" selected>Alpha Móvil</option>
+            <option value="Alpha Móvil 1" selected>Alpha Móvil 1</option>
+            <option value="Alpha Móvil 2">Alpha Móvil 2</option>
             <option value="Tienda Local">Tienda Local</option>
             <option value="Barbería">Barbería</option>
           </select>
@@ -326,7 +332,8 @@
               <label>Ubicación del stock</label>
               <select id="stkUbicacion">
                 <option value="Tienda Local">Tienda Local</option>
-                <option value="Alpha Móvil">Alpha Móvil</option>
+                <option value="Alpha Móvil 1">Alpha Móvil 1</option>
+                <option value="Alpha Móvil 2">Alpha Móvil 2</option>
                 <option value="Barbería">Barbería</option>
               </select>
             </div>
@@ -431,6 +438,11 @@
           <div class="inv-ubicacion-chips" id="chipsUbicacion" role="group" aria-label="Filtrar inventario por ubicación"></div>
         </div>
 
+        <div id="trasladoReciente" class="traslado-reciente hidden" role="status" aria-live="polite">
+          <span id="trasladoRecienteTexto"></span>
+          <button type="button" onclick="deshacerTraslado()">↩️ Deshacer</button>
+          <button type="button" class="btn-sec" onclick="ocultarTrasladoReciente()" aria-label="Ocultar aviso">✕</button>
+        </div>
         <div id="gridInventario" class="inv-grid">Cargando catálogo...</div>
       </div>
 
@@ -567,6 +579,23 @@
           <div class="asis-kpi"><small>Historial</small><strong id="asisKpiTotal">0</strong><span>jornadas</span></div>
         </div>
 
+        <section id="panelAsignacion" class="asis-asignacion hidden">
+          <div class="asis-asignacion-head">
+            <h4>👥 Asignar ubicación a trabajadores</h4>
+            <p>El trabajador solo podrá vender desde el punto de venta asignado. Así se evita que registre ventas del carro o local equivocado.</p>
+          </div>
+          <div class="asis-asignacion-form">
+            <div><label for="asignarCorreo">Correo del trabajador</label><input type="email" id="asignarCorreo" placeholder="luis@alpha.com" list="listaCorreosTrabajadores" autocomplete="off"><datalist id="listaCorreosTrabajadores"></datalist></div>
+            <div><label for="asignarUbicacion">Ubicación donde trabajará</label><select id="asignarUbicacion"><option value="Tienda Local">Tienda Local</option><option value="Alpha Móvil 1">Alpha Móvil 1</option><option value="Alpha Móvil 2">Alpha Móvil 2</option><option value="Barbería">Barbería</option></select></div>
+            <div class="asis-asignacion-botones">
+              <button type="button" id="btnGuardarAsignacion" onclick="guardarAsignacionTrabajador()">💾 Guardar asignación</button>
+              <button type="button" class="btn-sec" onclick="quitarAsignacionTrabajador()">🗑️ Quitar asignación</button>
+              <button type="button" class="btn-sec" onclick="cargarAsignaciones()">🔄 Actualizar</button>
+            </div>
+          </div>
+          <div id="listaAsignaciones" class="asis-asignaciones-lista"></div>
+        </section>
+
         <div class="asis-jornada">
           <div class="asis-jornada-cabecera">
             <span id="asisBadge" class="asis-badge fuera">FUERA DE TURNO</span>
@@ -666,7 +695,8 @@
         <p class="traslado-etiqueta">GESTIÓN DE INVENTARIO</p>
         <h3 id="trasladoTitulo">Mover perfume</h3>
         <p id="trasladoNombre" class="traslado-nombre"></p>
-        <p class="traslado-ayuda">Elige de dónde saldrán las unidades. Se moverán al otro punto de venta.</p>
+
+        <p class="traslado-paso">1️⃣ ¿De dónde sale?</p>
         <div class="traslado-ubicaciones">
           <label class="traslado-opcion" for="trasladoOrigenLocal">
             <input type="radio" name="trasladoOrigen" id="trasladoOrigenLocal" value="Tienda Local" onchange="actualizarFormularioTraslado()">
@@ -674,9 +704,14 @@
             <strong id="trasladoStockLocal">0</strong><small>disponibles</small>
           </label>
           <label class="traslado-opcion" for="trasladoOrigenMovil">
-            <input type="radio" name="trasladoOrigen" id="trasladoOrigenMovil" value="Alpha Móvil" onchange="actualizarFormularioTraslado()">
-            <span class="traslado-opcion-icono">🚐</span><span class="traslado-opcion-texto">Alpha Móvil</span>
+            <input type="radio" name="trasladoOrigen" id="trasladoOrigenMovil" value="Alpha Móvil 1" onchange="actualizarFormularioTraslado()">
+            <span class="traslado-opcion-icono">🚐</span><span class="traslado-opcion-texto">Móvil 1</span>
             <strong id="trasladoStockMovil">0</strong><small>disponibles</small>
+          </label>
+          <label class="traslado-opcion" for="trasladoOrigenMovil2">
+            <input type="radio" name="trasladoOrigen" id="trasladoOrigenMovil2" value="Alpha Móvil 2" onchange="actualizarFormularioTraslado()">
+            <span class="traslado-opcion-icono">🚐</span><span class="traslado-opcion-texto">Móvil 2</span>
+            <strong id="trasladoStockMovil2">0</strong><small>disponibles</small>
           </label>
           <label class="traslado-opcion" for="trasladoOrigenBarberia">
             <input type="radio" name="trasladoOrigen" id="trasladoOrigenBarberia" value="Barbería" onchange="actualizarFormularioTraslado()">
@@ -684,13 +719,31 @@
             <strong id="trasladoStockBarberia">0</strong><small>disponibles</small>
           </label>
         </div>
-        <div class="form-group"><label for="trasladoDestinoSelect">Ubicación de destino</label><select id="trasladoDestinoSelect" onchange="actualizarFormularioTraslado()"><option value="Alpha Móvil">Alpha Móvil</option><option value="Tienda Local">Tienda Local</option><option value="Barbería">Barbería</option></select></div>
-        <div class="traslado-resumen"><span>Destino</span><strong id="trasladoDestino">Selecciona un origen</strong></div>
-        <div class="form-group traslado-cantidad">
-          <label for="trasladoCantidad">¿Cuántas unidades mover?</label>
-          <input type="number" id="trasladoCantidad" min="1" step="1" value="1" inputmode="numeric" oninput="validarCantidadTraslado()">
-          <small id="trasladoMaximo">Selecciona una ubicación para ver el stock disponible.</small>
+
+        <p class="traslado-paso">2️⃣ ¿A dónde va?</p>
+        <div class="traslado-destinos" id="trasladoDestinos" role="group" aria-label="Ubicación de destino">
+          <button type="button" class="traslado-destino" data-destino="Tienda Local" onclick="elegirDestinoTraslado('Tienda Local', this)">🏬<span>Tienda Local</span></button>
+          <button type="button" class="traslado-destino" data-destino="Alpha Móvil 1" onclick="elegirDestinoTraslado('Alpha Móvil 1', this)">🚐<span>Móvil 1</span></button>
+          <button type="button" class="traslado-destino" data-destino="Alpha Móvil 2" onclick="elegirDestinoTraslado('Alpha Móvil 2', this)">🚐<span>Móvil 2</span></button>
+          <button type="button" class="traslado-destino" data-destino="Barbería" onclick="elegirDestinoTraslado('Barbería', this)">💈<span>Barbería</span></button>
         </div>
+        <select id="trasladoDestinoSelect" class="pos-hidden">
+          <option value="Alpha Móvil 1">Alpha Móvil 1</option>
+          <option value="Alpha Móvil 2">Alpha Móvil 2</option>
+          <option value="Tienda Local">Tienda Local</option>
+          <option value="Barbería">Barbería</option>
+        </select>
+
+        <p class="traslado-paso">3️⃣ ¿Cuántos?</p>
+        <div class="traslado-cantidad-rapida">
+          <button type="button" onclick="cambiarCantidadTraslado(-1)" aria-label="Quitar una unidad">−</button>
+          <input type="number" id="trasladoCantidad" min="1" step="1" value="1" inputmode="numeric" oninput="validarCantidadTraslado()" aria-label="Cantidad a mover">
+          <button type="button" onclick="cambiarCantidadTraslado(1)" aria-label="Agregar una unidad">+</button>
+          <button type="button" class="traslado-todo" onclick="moverTodoTraslado()">Todo</button>
+        </div>
+        <small id="trasladoMaximo" class="traslado-maximo">Selecciona una ubicación para ver el stock disponible.</small>
+
+        <div class="traslado-resumen"><strong id="trasladoDestino">Selecciona un origen</strong></div>
         <div class="traslado-acciones">
           <button type="button" class="btn-sec" onclick="cerrarModalTrasladoStock()">Cancelar</button>
           <button type="button" id="btnConfirmarTraslado" onclick="confirmarTrasladoPerfume()" disabled>Confirmar traslado</button>
@@ -811,7 +864,7 @@
   <script src="ticket.js?v=catprinter-compacto-5"></script>
   <script src="../product-metadata.js"></script>
   <script src="../decant-pricing.js"></script>
-  <script src="app.js?v=codigo-barras-24"></script>
+  <script src="app.js?v=codigo-barras-27"></script>
 </body>
 </html>
 
