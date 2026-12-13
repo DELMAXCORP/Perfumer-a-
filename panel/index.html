@@ -23,7 +23,7 @@
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" integrity="sha384-Kk5SjBOKprEnGfyBWfD2zROFd1Cu8kwOXxG2GIhYPcoDL2rBJS9P8Ud1ZMy4412a" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/umd/zxing-browser.min.js" integrity="sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf" crossorigin="anonymous"></script>
 
-  <link rel="stylesheet" href="styles.css?v=pos-rapido-6">
+  <link rel="stylesheet" href="styles.css?v=pos-rapido-13">
 </head>
 <body>
   <main class="app-shell">
@@ -41,7 +41,14 @@
     <section id="sec-app" class="hidden">
       <header class="header">
         <div class="brand"><img src="assets/alpha-logo.jpeg" alt="Alpha"><h1 class="brand-name">ALPHA</h1><p class="brand-tagline">PERFUMES Y DECANTS</p><div class="gold-rule"></div></div>
-        <p id="userLogged" style="margin:12px 0 0; font-size:.8rem;"></p>
+        <div class="perfil-cabecera">
+          <span id="avatarPerfil" class="perfil-avatar">🧑</span>
+          <div class="perfil-cabecera-datos">
+            <strong id="nombrePerfil">Vendedor</strong>
+            <small id="userLogged"></small>
+          </div>
+          <button type="button" class="btn-sec" onclick="abrirModalPerfil()" id="btnMiPerfil">✏️ Mi perfil</button>
+        </div>
         <button onclick="cerrarSesion()" class="btn-sec" style="padding:6px 10px;font-size:.72rem;width:auto;margin-top:7px;">Cerrar sesión</button>
         <button type="button" id="btnConectarImpresora" onclick="abrirConexionImpresora()" class="btn-sec" style="padding:6px 10px;font-size:.8rem;width:auto;margin-top:7px;">Conectar impresora</button>
         <button type="button" onclick="actualizarVistaActual()" class="btn-sec" style="padding:6px 10px;font-size:.8rem;width:auto;margin-top:7px;">Actualizar datos</button>
@@ -380,12 +387,12 @@
           </section>
         </div>
 
-        <div class="inventory-heading"><div><h3>📦 Catálogo e Inventario</h3><span>Control rápido de stock, ubicación y precios</span></div><button type="button" id="btnAbrirCrearProducto" class="btn-add hidden" onclick="abrirModalCrearProducto()">＋ Añadir nuevo producto</button></div>
+        <div class="inventory-heading" id="invHeadingAdmin"><div><h3>📦 Catálogo e Inventario</h3><span>Control rápido de stock, ubicación y precios</span></div><button type="button" id="btnAbrirCrearProducto" class="btn-add hidden" onclick="abrirModalCrearProducto()">＋ Añadir nuevo producto</button></div>
 
         <!-- ALERTAS: perfumes agotados y por agotarse, con acceso directo a su gestión -->
         <div id="alertasInventario" class="inv-alertas" aria-live="polite"></div>
 
-        <div class="inv-summary-grid">
+        <div class="inv-summary-grid" id="invResumenAdmin">
           <button type="button" class="inv-summary-card" onclick="alternarFiltroCategoria('TODOS')" title="Ver todo el inventario">
             <h5>Ítems</h5>
             <div class="val" id="metrTotal">0</div>
@@ -403,7 +410,7 @@
           </button>
         </div>
         
-        <div class="inv-controles">
+        <div class="inv-controles" id="invControlesAdmin">
           <div class="inventory-toolbar">
             <div class="search-box">
               <input type="text" id="inputBusqueda" placeholder="🔍 Buscar producto por nombre..." oninput="filtrarInventario()">
@@ -443,6 +450,27 @@
           <button type="button" onclick="deshacerTraslado()">↩️ Deshacer</button>
           <button type="button" class="btn-sec" onclick="ocultarTrasladoReciente()" aria-label="Ocultar aviso">✕</button>
         </div>
+        <!-- VISTA PARA TRABAJADORES: solo perfumes sellados y dónde están -->
+        <section id="inventarioTrabajador" class="inv-trabajador hidden">
+          <div class="inv-trabajador-head">
+            <h3>📦 Perfumes sellados por ubicación</h3>
+            <p>Aquí ves dónde está cada perfume. Puedes moverlo entre la tienda y los carros con un solo toque.</p>
+          </div>
+          <div class="inv-trabajador-buscar">
+            <input type="text" id="invTrabajadorBuscar" placeholder="🔍 Buscar perfume..." oninput="renderizarStock()" autocomplete="off">
+          </div>
+          <div class="inv-trabajador-leyenda" aria-label="Ubicaciones">
+            <span>🏬 Local</span><span>🚐 Móvil 1</span><span>🚐 Móvil 2</span><span>💈 Barbería</span>
+          </div>
+          <div id="listaInventarioTrabajador" class="inv-trabajador-lista"></div>
+
+          <div class="inv-trabajador-seccion">
+            <h4>🧪 Perfumes abiertos para decantar</h4>
+            <p>Al abrir un perfume sellado aparece aquí automáticamente.</p>
+            <div id="listaAbiertosTrabajador" class="inv-trabajador-lista"></div>
+          </div>
+        </section>
+
         <div id="gridInventario" class="inv-grid">Cargando catálogo...</div>
       </div>
 
@@ -594,6 +622,12 @@
             </div>
           </div>
           <div id="listaAsignaciones" class="asis-asignaciones-lista"></div>
+
+          <div class="asis-usuarios">
+            <h4>👥 Usuarios registrados</h4>
+            <p>Desde aquí puedes ver el perfil de cada vendedor y asignarle su centro de trabajo.</p>
+            <div id="listaUsuariosAdmin" class="asis-usuarios-lista"></div>
+          </div>
         </section>
 
         <div class="asis-jornada">
@@ -685,6 +719,57 @@
       <small>El código identifica el perfume y la unidad etiquetada. El precio y los ml se consultan en el inventario antes de agregarlo a la venta.</small>
       <button type="button" id="btnCerrarEscaner" class="btn-sec">Cerrar</button>
     </dialog>
+
+    <div id="modalPerfil" class="modal-overlay hidden">
+      <div class="modal-content perfil-modal" role="dialog" aria-modal="true" aria-labelledby="perfilTitulo">
+        <button type="button" class="traslado-cerrar" aria-label="Cerrar" onclick="cerrarModalPerfil()">×</button>
+        <h3 id="perfilTitulo">✏️ Mi perfil de vendedor</h3>
+        <p class="perfil-ayuda">Así te verán tus compañeros dentro del panel. Puedes cambiarlo cuando quieras.</p>
+        <form id="formPerfil" onsubmit="event.preventDefault(); guardarPerfil();">
+          <input type="hidden" id="perfilEmail">
+          <input type="hidden" id="perfilAvatar" value="🧑">
+          <input type="hidden" id="perfilColor" value="#c99036">
+          <div class="form-group"><label for="perfilNombre">Nombre visible</label><input type="text" id="perfilNombre" placeholder="Ej: Luis Vendedor" maxlength="40" required></div>
+          <div class="form-group"><label for="perfilTelefono">Teléfono / WhatsApp</label><input type="tel" id="perfilTelefono" placeholder="987654321" maxlength="20"></div>
+          <div class="form-group">
+            <label Avatar</label>
+            <div id="perfilAvatares" class="perfil-opciones" role="group" aria-label="Avatar">
+              <button type="button" data-avatar="🧑" onclick="elegirAvatar('🧑', this)">🧑</button>
+              <button type="button" data-avatar="👨" onclick="elegirAvatar('👨', this)">👨</button>
+              <button type="button" data-avatar="👩" onclick="elegirAvatar('👩', this)">👩</button>
+              <button type="button" data-avatar="😎" onclick="elegirAvatar('😎', this)">😎</button>
+              <button type="button" data-avatar="🕶️" onclick="elegirAvatar('🕶️', this)">🕶️</button>
+              <button type="button" data-avatar="🌟" onclick="elegirAvatar('🌟', this)">🌟</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label Color del equipo</label>
+            <div id="perfilColores" class="perfil-opciones" role="group" aria-label="Color">
+              <button type="button" data-color="#c99036" style="background:#c99036" onclick="elegirColor('#c99036', this)" aria-label="Dorado"></button>
+              <button type="button" data-color="#2ea55a" style="background:#2ea55a" onclick="elegirColor('#2ea55a', this)" aria-label="Verde"></button>
+              <button type="button" data-color="#5b9bd5" style="background:#5b9bd5" onclick="elegirColor('#5b9bd5', this)" aria-label="Azul"></button>
+              <button type="button" data-color="#b15eff" style="background:#b15eff" onclick="elegirColor('#b15eff', this)" aria-label="Morado"></button>
+              <button type="button" data-color="#d99076" style="background:#d99076" onclick="elegirColor('#d99076', this)" aria-label="Coral"></button>
+            </div>
+          </div>
+          <div class="form-group"><label for="perfilBiografia">Biografía (opcional)</label><textarea id="perfilBiografia" maxlength="200" placeholder="Ej: especialista en perfumes árabes y decants."></textarea></div>
+          <button type="submit" id="btnGuardarPerfil">💾 Guardar perfil</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="modalEtiquetaDecant" class="modal-overlay hidden">
+      <div class="modal-content etiqueta-modal" role="dialog" aria-modal="true" aria-labelledby="etiquetaModalTitulo">
+        <button type="button" class="traslado-cerrar" aria-label="Cerrar" onclick="cerrarEtiquetaDecant()">×</button>
+        <h3 id="etiquetaModalTitulo">🏷️ Etiqueta de decant</h3>
+        <p class="etiqueta-modal-ayuda">En iPhone/iPad usa AirPrint o guarda como PDF. En Android se imprime directo en la P15.</p>
+        <div id="etiquetaDecantContenido" class="etiqueta-decant"></div>
+        <div class="etiqueta-modal-acciones">
+          <button type="button" onclick="imprimirEtiquetaDecant()">🖨️ Imprimir</button>
+          <button type="button" class="btn-sec" onclick="cerrarEtiquetaDecant()">Cerrar</button>
+        </div>
+      </div>
+    </div>
 
     <div id="avisoApp" class="toast-region" role="status" aria-live="polite"></div>
 
@@ -864,7 +949,7 @@
   <script src="ticket.js?v=catprinter-compacto-5"></script>
   <script src="../product-metadata.js"></script>
   <script src="../decant-pricing.js"></script>
-  <script src="app.js?v=codigo-barras-27"></script>
+  <script src="app.js?v=codigo-barras-33"></script>
 </body>
 </html>
 

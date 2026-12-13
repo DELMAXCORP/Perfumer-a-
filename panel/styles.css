@@ -815,6 +815,7 @@
 .pos-ajustes .form-group { margin: 0; }
 .pos-agregar { width: 100%; min-height: 52px; margin-top: 12px; font-size: 1rem; }
 .promo-hint { margin: 10px 0 0; padding: 8px 11px; border: 1px solid rgba(133,184,143,.45); border-radius: 8px; background: rgba(133,184,143,.12); color: #bfe6c7; font-size: .75rem; line-height: 1.35; }
+.pos-alt-ubicacion { color: var(--gold-light); font-weight: 700; }
 .pos-check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ivory); font-size: .75rem; line-height: 1.35; cursor: pointer; }
 .pos-check input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; accent-color: var(--gold); }
 .pos-avanzado { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
@@ -1033,6 +1034,86 @@
 .asis-asignacion-acciones button { width: auto; min-height: 38px; margin: 0; padding: 6px 10px; font-size: .72rem; }
 @media (max-width: 620px) {
   .asis-asignacion-form { grid-template-columns: 1fr; }
+}
+
+/* Inventario simplificado para trabajadores */
+.inv-trabajador { margin-top: 12px; }
+.inv-trabajador-head h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.inv-trabajador-head p { margin: 0 0 12px; color: var(--muted); font-size: .73rem; line-height: 1.4; }
+.inv-trabajador-buscar { margin-bottom: 10px; }
+.inv-trabajador-buscar input { min-height: 46px; }
+.inv-trabajador-leyenda { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.inv-trabajador-leyenda span { padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .68rem; }
+.inv-trabajador-lista { display: grid; gap: 8px; }
+.inv-trab-card { padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(2,19,38,.45); }
+.inv-trab-card-principal { display: flex; align-items: center; gap: 10px; }
+.inv-trab-imagen { flex: 0 0 96px; width: 96px; height: 96px; object-fit: contain; padding: 5px; border-radius: 11px; border: 1px solid var(--border); background: rgba(0,0,0,.3); }
+.inv-trab-card-principal .inv-trab-card-head { flex: 1; min-width: 0; }
+.inv-trab-card-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.inv-trab-card-head strong { color: var(--ivory); font-size: .9rem; overflow-wrap: anywhere; }
+.inv-trab-card-head small { color: var(--gold-light); font-size: .69rem; }
+.inv-trab-ubicaciones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.inv-trab-ub { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 3px; border: 1px solid rgba(246,240,231,.12); border-radius: 8px; background: rgba(2,19,38,.5); opacity: .5; }
+.inv-trab-ub.con-stock { opacity: 1; border-color: rgba(133,184,143,.45); background: rgba(46,160,90,.13); }
+.inv-trab-ub .ico { font-size: .9rem; }
+.inv-trab-ub b { color: var(--ivory); font-size: 1rem; line-height: 1.1; }
+.inv-trab-ub small { color: var(--muted); font-size: .56rem; text-transform: uppercase; }
+.inv-trab-mover { width: 100%; min-height: 46px; margin: 0; font-size: .82rem; }
+.inv-trabr-abrir { width: 100%; min-height: 44px; margin: 0 0 6px; font-size: .8rem; background: linear-gradient(135deg, #5e986c, #3d7452); border-color: #8fc49a; }
+.inv-trabajador-seccion { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.inv-trabajador-seccion h4 { margin: 0 0 4px; color: var(--gold-light); font-size: .9rem; }
+.inv-trabajador-seccion p { margin: 0 0 10px; }
+@media (max-width: 520px) {
+  .inv-trab-imagen { flex-basis: 74px; width: 74px; height: 74px; }
+  .inv-trab-ubicaciones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Etiqueta imprimible de decants (alternativa para iOS sin Web Bluetooth) */
+.etiqueta-modal { max-width: 420px; text-align: left; }
+.etiqueta-modal h3 { margin: 0 0 6px; font-size: 1rem; }
+.etiqueta-modal-ayuda { margin: 0 0 12px; color: var(--muted); font-size: .72rem; line-height: 1.4; }
+.etiqueta-decant { padding: 10px; border-radius: 8px; background: rgba(2,19,38,.4); }
+.etiqueta-decant-label { display: flex; flex-direction: column; justify-content: center; min-height: 60px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 6px; background: #fff; color: #111; overflow: hidden; }
+.etiqueta-decant-label strong { font-size: .9rem; line-height: 1.15; overflow-wrap: anywhere; }
+.etiqueta-decant-label span { margin-top: 4px; font-size: .72rem; font-weight: 700; }
+.etiqueta-modal-acciones { display: flex; gap: 8px; margin-top: 12px; }
+.etiqueta-modal-acciones button { flex: 1; width: auto; min-height: 46px; margin: 0; font-size: .8rem; }
+/* Perfiles de vendedor y lista de usuarios (admin) */
+.perfil-cabecera { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.perfil-avatar { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border: 2px solid var(--gold); border-radius: 50%; background: rgba(2,19,38,.6); font-size: 1.3rem; }
+.perfil-cabecera-datos { display: flex; flex-direction: column; min-width: 0; }
+.perfil-cabecera-datos strong { color: var(--ivory); font-size: .82rem; }
+.perfil-cabecera-datos small { color: var(--muted); font-size: .68rem; overflow-wrap: anywhere; }
+.perfil-cabecera button { width: auto; min-height: 38px; margin: 0; padding: 6px 10px; font-size: .72rem; }
+.perfil-modal { max-width: 460px; text-align: left; }
+.perfil-modal h3 { margin: 0 0 4px; font-size: 1rem; }
+.perfil-ayuda { margin: 0 0 12px; color: var(--muted); font-size: .72rem; line-height: 1.4; }
+.perfil-opciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.perfil-opciones button { width: auto; min-width: 44px; min-height: 44px; margin: 0; padding: 6px; font-size: 1.2rem; background: rgba(2,19,38,.55); border: 1px solid var(--border); }
+.perfil-opciones button.activo { border-color: var(--gold-light); box-shadow: 0 0 0 2px rgba(241,195,109,.25); }
+.perfil-opciones button[style*="background"] { min-width: 40px; }
+.perfil-modal button[type="submit"] { min-height: 48px; margin-top: 6px; }
+.asis-usuarios { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.asis-usuarios h4 { margin: 0 0 4px; color: var(--gold-light); font-size: .9rem; }
+.asis-usuarios > p { margin: 0 0 10px; color: var(--muted); font-size: .72rem; }
+.asis-usuarios-lista { display: grid; gap: 6px; }
+.asis-usuario-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: rgba(2,19,38,.45); }
+.asis-usuario-avatar { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border: 2px solid var(--gold); border-radius: 50%; background: rgba(0,0,0,.25); font-size: 1.2rem; }
+.asis-usuario-datos { display: flex; flex-direction: column; gap: 2px; flex: 1 1 160px; min-width: 0; }
+.asis-usuario-datos strong { font-size: .82rem; }
+.asis-usuario-datos small { color: var(--muted); font-size: .66rem; overflow-wrap: anywhere; }
+.asis-usuario-datos span { color: var(--gold-light); font-size: .66rem; }
+.asis-usuario-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.asis-usuario-acciones button { width: auto; min-height: 38px; margin: 0; padding: 6px 10px; font-size: .7rem; }
+@media print {
+  @page { size: 40mm 12mm; margin: 0; }
+  body * { visibility: hidden !important; }
+  #modalEtiquetaDecant, #modalEtiquetaDecant * { visibility: visible !important; }
+  #modalEtiquetaDecant { position: absolute !important; inset: 0 auto auto 0 !important; width: 40mm !important; max-width: 40mm !important; height: 12mm !important; padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: #fff !important; box-shadow: none !important; }
+  #modalEtiquetaDecant .modal-content, .etiqueta-decant, .etiqueta-decant-label { width: 40mm !important; max-width: 40mm !important; height: 12mm !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: #fff !important; color: #000 !important; }
+  .traslado-cerrar, .etiqueta-modal-ayuda, .etiqueta-modal-acciones, #etiquetaModalTitulo { display: none !important; }
+  .etiqueta-decant-label strong { font-size: 8pt !important; }
+  .etiqueta-decant-label span { margin-top: 1mm !important; font-size: 7pt !important; }
 }
 @media (max-width: 620px) {
   .invv-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }

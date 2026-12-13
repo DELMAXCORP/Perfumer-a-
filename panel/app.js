@@ -82,6 +82,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       ocultarTrasladoReciente();
       ubicacionAsignada = null;
       asignacionesCache = [];
+      perfilActual = null;
+      perfilesCache = [];
+      aplicarPerfilEnCabecera();
       aplicarRestriccionUbicacion();
       detenerNotificacionesPedidos();
       alertasInventarioActuales = []; ubicacionFiltroActual = null; categoriaFiltroActual = 'TODOS'; soloConStockInventario = false;
@@ -187,6 +190,9 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     // Asignación de ubicación por trabajador (la gestiona un administrador).
     let ubicacionAsignada = null;
     let asignacionesCache = [];
+    let perfilActual = null;
+    let perfilesCache = [];
+    let perfilEditandoEmail = null;
     let alertasInventarioActuales = [];
     let procesandoVenta = false;
     let perfumesRegaloFiltrados = [];
@@ -540,6 +546,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
 
       await restaurarBorradorVenta();
       if (epochInicio !== datos.privateCache.epoch || !usuarioActual) return;
+      await cargarPerfil();
       await cargarUbicacionAsignada();
       document.getElementById('histKpiGanancia')?.classList.toggle('hidden', !esAdmin());
       marcarRangoHistorial('todo');
@@ -586,6 +593,155 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       boton.textContent = '☰ Menú de secciones';
     }
 
+    function aplicarPerfilEnCabecera() {
+      const avatar = document.getElementById('avatarPerfil');
+      const nombre = document.getElementById('nombrePerfil');
+      const fondo = document.getElementById('btnMiPerfil');
+      if (avatar) avatar.textContent = perfilActual?.avatar || '🧑';
+      if (nombre) nombre.textContent = perfilActual?.nombre || String(usuarioActual?.email || 'Vendedor').split('@')[0];
+      if (avatar && perfilActual?.color) avatar.style.borderColor = perfilActual.color;
+      if (fondo && perfilActual?.color) fondo.style.borderColor = perfilActual.color;
+      const linea = document.getElementById('userLogged');
+      if (linea) linea.textContent = `${usuarioActual?.email || ''}${esAdmin() ? ' (ADMIN)' : ''}`;
+    }
+
+    async function cargarPerfil() {
+      perfilActual = null;
+      if (!usuarioActual) return;
+      const email = String(usuarioActual.email).toLowerCase();
+      try {
+        let { data, error } = await client.from('perfiles_vendedor')
+          .select('email,nombre,telefono,avatar,color,biografia').eq('email', email).maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          const respuesta = await client.from('perfiles_vendedor').upsert({
+            email, nombre: email.split('@')[0], telefono: '', avatar: '🧑', color: '#c99036', biografia: ''
+          }, { onConflict: 'email' }).select('email,nombre,telefono,avatar,color,biografia').maybeSingle();
+          data = respuesta.data;
+        }
+        perfilActual = data || { email, nombre: email.split('@')[0], avatar: '🧑', color: '#c99036' };
+      } catch (_) {
+        perfilActual = { email, nombre: email.split('@')[0], avatar: '🧑', color: '#c99036' };
+      }
+      aplicarPerfilEnCabecera();
+    }
+
+    function elegirAvatar(emoji, boton) {
+      document.getElementById('perfilAvatar').value = emoji;
+      document.querySelectorAll('#perfilAvatares button').forEach(b => b.classList.toggle('activo', b === boton));
+    }
+
+    function elegirColor(color, boton) {
+      document.getElementById('perfilColor').value = color;
+      document.querySelectorAll('#perfilColores button').forEach(b => b.classList.toggle('activo', b === boton));
+    }
+
+    function abrirModalPerfil(email = null) {
+      const esAdminEditando = !!email && email !== String(usuarioActual?.email).toLowerCase();
+      if (esAdminEditando && !esAdmin()) return alert('Solo un administrador puede editar el perfil de otro usuario.');
+      perfilEditandoEmail = esAdminEditando ? email : null;
+      const perfil = esAdminEditando
+        ? (perfilesCache.find(p => p.email === email) || { nombre: email.split('@')[0], avatar: '🧑', color: '#c99036', telefono: '', biografia: '' })
+        : (perfilActual || { nombre: String(usuarioActual?.email || '').split('@')[0], avatar: '🧑', color: '#c99036', telefono: '', biografia: '' });
+      document.getElementById('perfilTitulo').textContent = esAdminEditando ? `✏️ Perfil de ${email}` : '✏️ Mi perfil de vendedor';
+      document.getElementById('perfilEmail').value = esAdminEditando ? email : String(usuarioActual?.email || '').toLowerCase();
+      document.getElementById('perfilNombre').value = perfil.nombre || '';
+      document.getElementById('perfilTelefono').value = perfil.telefono || '';
+      document.getElementById('perfilBiografia').value = perfil.biografia || '';
+      document.getElementById('perfilAvatar').value = perfil.avatar || '🧑';
+      document.getElementById('perfilColor').value = perfil.color || '#c99036';
+      elegirAvatar(perfil.avatar || '🧑', document.querySelector(`#perfilAvatares [data-avatar="${perfil.avatar || '🧑'}"]`));
+      elegirColor(perfil.color || '#c99036', document.querySelector(`#perfilColores [data-color="${perfil.color || '#c99036'}"]`));
+      document.getElementById('modalPerfil').classList.remove('hidden');
+    }
+
+    function cerrarModalPerfil() {
+      document.getElementById('modalPerfil').classList.add('hidden');
+      perfilEditandoEmail = null;
+    }
+
+    async function guardarPerfil() {
+      const email = String(document.getElementById('perfilEmail').value || '').trim().toLowerCase();
+      if (!email) return mostrarAviso('Falta el correo del perfil.', 'error');
+      const datos = {
+        email,
+        nombre: String(document.getElementById('perfilNombre').value || '').trim() || email.split('@')[0],
+        telefono: String(document.getElementById('perfilTelefono').value || '').trim(),
+        avatar: document.getElementById('perfilAvatar').value || '🧑',
+        color: document.getElementById('perfilColor').value || '#c99036',
+        biografia: String(document.getElementById('perfilBiografia').value || '').trim(),
+        actualizado_en: new Date().toISOString()
+      };
+      const boton = document.getElementById('btnGuardarPerfil');
+      boton.disabled = true;
+      try {
+        const { error } = await client.from('perfiles_vendedor').upsert(datos, { onConflict: 'email' });
+        if (error) throw error;
+        if (email === String(usuarioActual.email).toLowerCase()) {
+          perfilActual = datos;
+          aplicarPerfilEnCabecera();
+        }
+        cerrarModalPerfil();
+        mostrarAviso('Perfil guardado.', 'success');
+        if (esAdmin()) await cargarUsuariosAdmin();
+      } catch (error) {
+        mostrarAviso('No se pudo guardar el perfil: ' + (error.message || error), 'error');
+      } finally { boton.disabled = false; }
+    }
+
+    function editarPerfilUsuario(email) { abrirModalPerfil(email); }
+
+    function asignarUbicacionUsuario(email) {
+      const campo = document.getElementById('asignarCorreo');
+      if (campo) campo.value = email;
+      campo?.focus();
+      mostrarAviso(`Elige la ubicación para ${email} y guarda la asignación.`, 'success');
+    }
+
+    async function cargarUsuariosAdmin() {
+      if (!esAdmin()) return;
+      const contenedor = document.getElementById('listaUsuariosAdmin');
+      if (!contenedor) return;
+      const correos = new Map();
+      (listaVentasCache || []).forEach(v => { if (v.vendedor_email) correos.set(v.vendedor_email.toLowerCase(), { email: v.vendedor_email.toLowerCase() }); });
+      (listaAsistenciaCache || []).forEach(r => { if (r.vendedor_email) correos.set(r.vendedor_email.toLowerCase(), { email: r.vendedor_email.toLowerCase() }); });
+      try {
+        const { data, error } = await client.from('perfiles_vendedor')
+          .select('email,nombre,telefono,avatar,color,biografia,actualizado_en').order('email');
+        if (error) throw error;
+        perfilesCache = data || [];
+      } catch (_) { perfilesCache = []; }
+      perfilesCache.forEach(perfil => correos.set(perfil.email.toLowerCase(), perfil));
+      asignacionesCache.forEach(item => {
+        const actual = correos.get(item.email.toLowerCase()) || { email: item.email.toLowerCase() };
+        actual.ubicacion = item.ubicacion;
+        correos.set(item.email.toLowerCase(), actual);
+      });
+      const usuarios = [...correos.values()].sort((a, b) => a.email.localeCompare(b.email));
+      if (!usuarios.length) {
+        contenedor.innerHTML = '<p class="empty-msg">Aún no hay usuarios registrados. Aparecerán cuando inicien sesión y se registren ventas o asistencia.</p>';
+        return;
+      }
+      contenedor.innerHTML = usuarios.map(usuario => {
+        const avatar = usuario.avatar || '🧑';
+        const nombre = usuario.nombre || usuario.email.split('@')[0];
+        const color = usuario.color || '#c99036';
+        return `<article class="asis-usuario-row">
+          <span class="asis-usuario-avatar" style="border-color:${escaparHTML(color)}">${escaparHTML(avatar)}</span>
+          <div class="asis-usuario-datos">
+            <strong>${escaparHTML(nombre)}</strong>
+            <small>${escaparHTML(usuario.email)}${usuario.telefono ? ' · ' + escaparHTML(usuario.telefono) : ''}</small>
+            ${usuario.biografia ? `<span>${escaparHTML(usuario.biografia)}</span>` : ''}
+          </div>
+          <span class="badge ${usuario.ubicacion ? 'badge-ok' : 'badge-low'}">${usuario.ubicacion ? escaparHTML(usuario.ubicacion) : 'Sin asignar'}</span>
+          <div class="asis-usuario-acciones">
+            <button type="button" class="btn-sec" onclick="asignarUbicacionUsuario('${escaparHTML(usuario.email)}')">📍 Asignar ubicación</button>
+            <button type="button" class="btn-sec" onclick="editarPerfilUsuario('${escaparHTML(usuario.email)}')">✏️ Perfil</button>
+          </div>
+        </article>`;
+      }).join('');
+    }
+
     async function cargarUbicacionAsignada() {
       ubicacionAsignada = null;
       if (!usuarioActual) return;
@@ -627,6 +783,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         if (error) throw error;
         asignacionesCache = data || [];
         renderizarAsignaciones();
+        void cargarUsuariosAdmin();
       } catch (error) {
         asignacionesCache = [];
         if (lista) lista.innerHTML = '<p class="contactos-error">No se pudo cargar. Ejecuta el script SQL de asignación de ubicación.</p>';
@@ -724,7 +881,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           else boton.removeAttribute('aria-current');
         }
       });
-      if (tab === 'asistencia') { cargarEstadoAsistencia(); cargarAsignaciones(); }
+      if (tab === 'asistencia') { cargarEstadoAsistencia(); cargarAsignaciones(); cargarUsuariosAdmin(); }
       if (tab === 'cierre') cargarCierreInventario();
       if (tab === 'contactos') {
         pedidosNuevosSinVer = 0;
@@ -1369,7 +1526,86 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       else alert('Ese perfume ya no está en el inventario. Actualiza la lista e inténtalo de nuevo.');
     }
 
+    function aplicarVistaInventarioSegunRol() {
+      const trabajador = !esAdmin();
+      ['invHeadingAdmin', 'alertasInventario', 'invResumenAdmin', 'invControlesAdmin', 'gridInventario'].forEach(id => {
+        document.getElementById(id)?.classList.toggle('hidden', trabajador);
+      });
+      document.getElementById('inventarioTrabajador')?.classList.toggle('hidden', !trabajador);
+      const avisoTraslado = document.getElementById('trasladoReciente');
+      if (avisoTraslado) avisoTraslado.classList.toggle('hidden', !ultimoTraslado);
+    }
+
+    function tarjetaInventarioTrabajador(grupo, indice, esAbierto) {
+      const ubicaciones = UBICACIONES_INVENTARIO.map(u => {
+        const cantidad = esAbierto
+          ? Math.round(Number(grupo.porUbicacion[u]?.ml) || 0)
+          : Math.max(0, Number(grupo.porUbicacion[u]?.stock) || 0);
+        return `<span class="inv-trab-ub${cantidad ? ' con-stock' : ''}">
+          <span class="ico" aria-hidden="true">${ICONOS_UBICACION[u]}</span>
+          <b>${cantidad}${esAbierto ? ' ml' : ''}</b>
+          <small>${NOMBRES_CORTOS_UBICACION[u]}</small>
+        </span>`;
+      }).join('');
+      const imagen = escaparHTML(datos.thumbnail(grupo.imagen_url) || IMG_DEFAULT);
+      const resumen = esAbierto
+        ? `${Math.round(Number(grupo.ml) || 0)} ml restantes`
+        : `${grupo.stock} ${grupo.stock === 1 ? 'unidad' : 'unidades'} en total`;
+      const botonAbrir = esAbierto ? '' : `<button type="button" class="inv-trabr-abrir" onclick="abrirPerfumeDesdeVistaTrabajador(${indice})">🧴 Abrir para decantar</button>`;
+      return `<article class="inv-trab-card">
+        <div class="inv-trab-card-principal">
+          <img class="inv-trab-imagen" src="${imagen}" alt="${escaparHTML(grupo.nombre)}" loading="lazy" onerror="this.onerror=null;this.src='${IMG_DEFAULT}'">
+          <div class="inv-trab-card-head">
+            <strong>${escaparHTML(grupo.nombre)}</strong>
+            <small>${escaparHTML(grupo.tamano || '100ml')} · ${resumen}</small>
+          </div>
+        </div>
+        <div class="inv-trab-ubicaciones">${ubicaciones}</div>
+        ${botonAbrir}
+        <button type="button" class="inv-trab-mover" onclick="moverPerfumeAbierto(${indice})">↔️ Cambiar de ubicación</button>
+      </article>`;
+    }
+
+    function renderizarInventarioTrabajador(grupos) {
+      const sellados = grupos.filter(grupo => grupo.tipo === 'Perfume Sellado');
+      const abiertos = grupos.filter(grupo => grupo.tipo === 'Perfume para Decant');
+      const contenedor = document.getElementById('listaInventarioTrabajador');
+      const contenedorAbiertos = document.getElementById('listaAbiertosTrabajador');
+      if (contenedor) {
+        contenedor.innerHTML = sellados.length
+          ? sellados.map(grupo => tarjetaInventarioTrabajador(grupo, grupos.indexOf(grupo), false)).join('')
+          : '<p class="empty-msg">No hay perfumes sellados con stock para mostrar.</p>';
+      }
+      if (contenedorAbiertos) {
+        contenedorAbiertos.innerHTML = abiertos.length
+          ? abiertos.map(grupo => tarjetaInventarioTrabajador(grupo, grupos.indexOf(grupo), true)).join('')
+          : '<p class="empty-msg">Aún no hay perfumes abiertos. Usa «🧴 Abrir para decantar» en un perfume sellado.</p>';
+      }
+    }
+
+    function abrirPerfumeDesdeVistaTrabajador(indice) {
+      const grupo = gruposAbiertosInventario[indice];
+      if (!grupo || grupo.tipo !== 'Perfume Sellado') return;
+      const filas = UBICACIONES_INVENTARIO.flatMap(u => grupo.porUbicacion[u]?.filas || []);
+      const fila = filas.slice()
+        .sort((a, b) => (Number(b.stock) || 0) - (Number(a.stock) || 0))
+        .find(producto => Number(producto.stock) > 0);
+      if (!fila) return mostrarAviso('No hay unidades disponibles para abrir.', 'error');
+      const ubicacion = normalizarUbicacion(ubicacionAsignada || fila.ubicacion_stock || 'Tienda Local');
+      void abrirPerfumeSellado(fila.id, ubicacion);
+    }
+
     function renderizarStock() {
+      aplicarVistaInventarioSegunRol();
+      if (!esAdmin()) {
+        const texto = normalizarTexto(document.getElementById('invTrabajadorBuscar')?.value || '');
+        const grupos = agruparProductosInventario(listaProductos)
+          .filter(grupo => ['Perfume Sellado', 'Perfume para Decant'].includes(grupo.tipo) && Number(grupo.stock) > 0)
+          .filter(grupo => !texto || normalizarTexto(grupo.nombre).includes(texto));
+        gruposAbiertosInventario = grupos;
+        renderizarInventarioTrabajador(grupos);
+        return;
+      }
       const query = normalizarTexto(document.getElementById('inputBusqueda').value.trim());
       const productosAgrupados = agruparProductosInventario(listaProductos);
       const estados = new Map(productosAgrupados.map(p => [p, estadoInventario(p)]));
@@ -2301,18 +2537,21 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       cargarTodo();
     }
 
-    async function abrirPerfumeSellado(idSellado) {
+    async function abrirPerfumeSellado(idSellado, ubicacionForzada = null) {
       const llaveApertura = String(idSellado);
       if (aperturasEnProceso.has(llaveApertura)) return;
       const perfumeSelladoObj = listaProductos.find(p => p.id === idSellado);
       if (!perfumeSelladoObj || perfumeSelladoObj.stock < 1) return alert('No hay stock disponible para abrir.');
       aperturasEnProceso.add(llaveApertura);
       try {
-        const ubicacionElegida = prompt(`¿Dónde estará el frasco abierto de "${perfumeSelladoObj.nombre}"?\n\n1. Tienda Local\n2. Alpha Móvil 1\n3. Alpha Móvil 2\n4. Barbería`, '1');
-        if (ubicacionElegida === null) return;
-        const opcionesUbicacion = { '1': 'Tienda Local', '2': 'Alpha Móvil 1', '3': 'Alpha Móvil 2', '4': 'Barbería' };
-        const ubicacion = opcionesUbicacion[ubicacionElegida.trim()] || null;
-        if (!ubicacion) return alert('Selecciona 1, 2 o 3 para elegir una ubicación válida.');
+        let ubicacion = ubicacionForzada && UBICACIONES_INVENTARIO.includes(ubicacionForzada) ? ubicacionForzada : null;
+        if (!ubicacion) {
+          const ubicacionElegida = prompt(`¿Dónde estará el frasco abierto de "${perfumeSelladoObj.nombre}"?\n\n1. Tienda Local\n2. Alpha Móvil 1\n3. Alpha Móvil 2\n4. Barbería`, '1');
+          if (ubicacionElegida === null) return;
+          const opcionesUbicacion = { '1': 'Tienda Local', '2': 'Alpha Móvil 1', '3': 'Alpha Móvil 2', '4': 'Barbería' };
+          ubicacion = opcionesUbicacion[ubicacionElegida.trim()] || null;
+          if (!ubicacion) return alert('Selecciona 1, 2, 3 o 4 para elegir una ubicación válida.');
+        }
 
         const stockAnterior = Number(perfumeSelladoObj.stock);
         const nuevoStockSellado = stockAnterior - 1;
@@ -2879,6 +3118,11 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         const activo = grupo.clave === grupoSeleccionadoVenta;
         const precio = precioRapidoGrupo(grupo, ctx);
         const hayAqui = !!filaVentaParaGrupo(grupo, ctx.ubicacion);
+        const otrosLugares = UBICACIONES_INVENTARIO.filter(u => u !== ctx.ubicacion && filaVentaParaGrupo(grupo, u))
+          .map(u => NOMBRES_CORTOS_UBICACION[u]).join(', ');
+        const avisoUbicacion = ubicacionAsignada && ctx.ubicacion === ubicacionAsignada && !hayAqui && otrosLugares
+          ? ` · <span class="pos-alt-ubicacion">Sí en ${escaparHTML(otrosLugares)} · tócalo para traerlo</span>`
+          : '';
         const ubicaciones = UBICACIONES_INVENTARIO.map(u => {
           const datosUbicacion = grupo.porUbicacion[u];
           const cantidad = datosUbicacion ? datosUbicacion.stock : 0;
@@ -2895,7 +3139,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
             <button type="button" class="pos-producto-info" onclick="seleccionarPerfumeVenta(${indice})"
               aria-label="Elegir ${escaparHTML(grupo.nombre)} para la venta">
               <strong>${escaparHTML(grupo.nombre)}</strong>
-              <small>${escaparHTML(descripcionStockVenta(grupo, ctx))}</small>
+              <small>${escaparHTML(descripcionStockVenta(grupo, ctx))}${avisoUbicacion}</small>
             </button>
             <span class="pos-producto-precio">${precio ? 'S/ ' + precio : ''}</span>
           </div>
@@ -2969,13 +3213,56 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       guardarBorradorVenta();
     }
 
-    function seleccionarPerfumeVenta(indice, ubicacionElegida) {
+    function origenParaTrasladoVenta(grupo, destino) {
+      const alternativas = UBICACIONES_INVENTARIO.filter(u => u !== destino && filaVentaParaGrupo(grupo, u));
+      if (!alternativas.length) return null;
+      const preferido = destino === 'Alpha Móvil 1' ? 'Alpha Móvil 2'
+        : destino === 'Alpha Móvil 2' ? 'Alpha Móvil 1' : null;
+      if (preferido && alternativas.includes(preferido)) return preferido;
+      if (alternativas.length === 1) return alternativas[0];
+      const lista = alternativas.map((u, i) => `${i + 1}. ${u}`).join('\n');
+      const respuesta = prompt(`¿Desde dónde traes "${grupo.nombre}"?\n\n${lista}`, '1');
+      return alternativas[Number(respuesta) - 1] || null;
+    }
+
+    async function trasladarUnidadParaVenta(indice, origen, destino) {
+      const grupo = inventarioVentaGrupos[indice];
+      const sufijo = SUFIJOS_TRASLADO[UBICACIONES_INVENTARIO.indexOf(origen)];
+      if (!grupo || !sufijo) return false;
+      const radio = document.getElementById(`trasladoOrigen${sufijo}`);
+      if (!radio) return false;
+      gruposAbiertosInventario = inventarioVentaGrupos;
+      grupoTrasladoActual = indice;
+      radio.checked = true;
+      document.getElementById('trasladoDestinoSelect').value = destino;
+      document.getElementById('trasladoCantidad').value = '1';
+      await confirmarTrasladoPerfume();
+      await cargarTodo();
+      return true;
+    }
+
+    async function seleccionarPerfumeVenta(indice, ubicacionElegida) {
       const grupo = inventarioVentaGrupos[indice];
       if (!grupo) return;
       const ctx = contextoInventarioVenta();
       const campo = document.getElementById('vtaCanal');
       let destino = ubicacionElegida || campo.value;
       if (!filaVentaParaGrupo(grupo, destino)) {
+        if (ubicacionAsignada && destino === ubicacionAsignada && !ctx.esEnvase) {
+          const origen = origenParaTrasladoVenta(grupo, destino);
+          if (!origen) return mostrarAviso(`No hay "${grupo.nombre}" en ${destino} ni en otras ubicaciones.`, 'error');
+          const acepta = confirm(`No tienes "${grupo.nombre}" en ${destino}, pero sí en ${origen}.\n\n¿Mover 1 unidad sellada de ${origen} a ${destino} para continuar con la venta?`);
+          if (!acepta) return;
+          const claveGrupo = grupo.clave;
+          if (!await trasladarUnidadParaVenta(indice, origen, destino)) return;
+          const nuevoIndice = inventarioVentaGrupos.findIndex(g => g.clave === claveGrupo);
+          if (nuevoIndice >= 0) {
+            grupoSeleccionadoVenta = claveGrupo;
+            filtrarPerfumesVenta();
+            mostrarAviso(`Perfume traído de ${origen} a ${destino}. Ya puedes venderlo.`, 'success');
+          }
+          return;
+        }
         destino = UBICACIONES_INVENTARIO.find(u => filaVentaParaGrupo(grupo, u));
         if (!destino) return;
       }
@@ -3678,6 +3965,25 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       guardarBorradorVenta();
     }
 
+    function abrirEtiquetaDecant(nombre, tamano, mlTexto) {
+      const modal = document.getElementById('modalEtiquetaDecant');
+      const contenido = document.getElementById('etiquetaDecantContenido');
+      if (!modal || !contenido) return;
+      contenido.innerHTML = `<div class="etiqueta-decant-label">
+        <strong>${escaparHTML(nombre)}</strong>
+        <span>${escaparHTML(tamano || '')}${mlTexto ? ' · ' + escaparHTML(mlTexto) : ''}</span>
+      </div>`;
+      modal.classList.remove('hidden');
+    }
+
+    function cerrarEtiquetaDecant() {
+      document.getElementById('modalEtiquetaDecant')?.classList.add('hidden');
+    }
+
+    function imprimirEtiquetaDecant() {
+      window.print();
+    }
+
     function imprimirEtiquetaCarrito(indice) {
       const item = carritoVenta[indice];
       if (!item) return;
@@ -3686,6 +3992,11 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       const nombre = item.es_regalo
         ? (producto?.nombre || item.nombre.replace(/^🎁 REGALO: Decant .+?ml \((.*)\)$/, '$1'))
         : item.nombre;
+      const mlTexto = item.ml_vendido != null ? `${Number(item.ml_vendido).toFixed(1)} ml` : '';
+      // iOS no tiene Web Bluetooth: se ofrece una etiqueta imprimible por AirPrint/PDF.
+      if (!navigator.bluetooth || !window.AlphaP15) {
+        return abrirEtiquetaDecant(nombre, item.tamano, mlTexto);
+      }
       void window.AlphaP15.imprimir({
         nombre, tamano: item.tamano, ml_vendido: item.ml_vendido,
         ...(item.codigo ? { codigo: item.codigo, formato: 'qr' } : {})
