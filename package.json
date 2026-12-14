@@ -1,0 +1,13 @@
+{
+  "name": "alpha-perfumeria",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tienda pública y panel interno de ALPHA Perfumería: HTML, CSS y JavaScript sin compilación, con Supabase como backend.",
+  "scripts": {
+    "test": "node --test panel/tests/marklife-p15.test.cjs",
+    "serve": "python -m http.server 8080"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

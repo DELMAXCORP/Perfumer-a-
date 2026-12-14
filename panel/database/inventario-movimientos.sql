@@ -26,13 +26,13 @@ drop policy if exists "Administradores pueden leer movimientos de inventario"
   on public.inventario_movimientos;
 create policy "Administradores pueden leer movimientos de inventario"
   on public.inventario_movimientos for select to authenticated
-  using (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com'));
+  using (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com', 'habibi@alpha.com'));
 
 drop policy if exists "Administradores pueden registrar movimientos de inventario"
   on public.inventario_movimientos;
 create policy "Administradores pueden registrar movimientos de inventario"
   on public.inventario_movimientos for insert to authenticated
-  with check (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com'));
+  with check (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com', 'habibi@alpha.com'));
 
 grant select, insert on public.inventario_movimientos to authenticated;
 grant usage, select on sequence public.inventario_movimientos_id_seq to authenticated;

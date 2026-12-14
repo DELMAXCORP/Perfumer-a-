@@ -31,7 +31,7 @@ create policy "Authenticated users can upload catalog audio"
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'catalogo-audios'
-    and lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com')
+    and lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com', 'habibi@alpha.com')
   );
 
 create or replace view public.catalogo_publico as

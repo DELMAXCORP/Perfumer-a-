@@ -691,13 +691,6 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
 
     function editarPerfilUsuario(email) { abrirModalPerfil(email); }
 
-    function asignarUbicacionUsuario(email) {
-      const campo = document.getElementById('asignarCorreo');
-      if (campo) campo.value = email;
-      campo?.focus();
-      mostrarAviso(`Elige la ubicación para ${email} y guarda la asignación.`, 'success');
-    }
-
     async function cargarUsuariosAdmin() {
       if (!esAdmin()) return;
       const contenedor = document.getElementById('listaUsuariosAdmin');
@@ -733,47 +726,132 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
             <small>${escaparHTML(usuario.email)}${usuario.telefono ? ' · ' + escaparHTML(usuario.telefono) : ''}</small>
             ${usuario.biografia ? `<span>${escaparHTML(usuario.biografia)}</span>` : ''}
           </div>
-          <span class="badge ${usuario.ubicacion ? 'badge-ok' : 'badge-low'}">${usuario.ubicacion ? escaparHTML(usuario.ubicacion) : 'Sin asignar'}</span>
+          <span class="badge ${usuario.ubicacion ? 'badge-ok' : 'badge-low'}">${usuario.ubicacion ? escaparHTML(usuario.ubicacion) : 'Sin punto aún'}</span>
           <div class="asis-usuario-acciones">
-            <button type="button" class="btn-sec" onclick="asignarUbicacionUsuario('${escaparHTML(usuario.email)}')">📍 Asignar ubicación</button>
             <button type="button" class="btn-sec" onclick="editarPerfilUsuario('${escaparHTML(usuario.email)}')">✏️ Perfil</button>
           </div>
         </article>`;
       }).join('');
     }
 
+    // Punto de trabajo elegido por el propio trabajador para el día actual.
+    // Se guarda por correo y fecha en el dispositivo y se publica (sin bloquear)
+    // en vendedores_ubicacion para que administración vea dónde trabaja cada uno.
+    function clavePuntoTrabajoHoy(email) {
+      return `alpha:puntoTrabajoHoy:${String(email || '').toLowerCase()}:${fechaLocalClave()}`;
+    }
+
+    function claveUltimoPuntoTrabajo(email) {
+      return `alpha:puntoTrabajoUltimo:${String(email || '').toLowerCase()}`;
+    }
+
+    function leerPuntoTrabajoHoy(email) {
+      try {
+        const guardado = localStorage.getItem(clavePuntoTrabajoHoy(email));
+        return UBICACIONES_INVENTARIO.includes(guardado) ? guardado : null;
+      } catch (_) { return null; }
+    }
+
+    function guardarPuntoTrabajoHoy(email, ubicacion) {
+      try {
+        localStorage.setItem(clavePuntoTrabajoHoy(email), ubicacion);
+        localStorage.setItem(claveUltimoPuntoTrabajo(email), ubicacion);
+      } catch (_) { /* El navegador puede bloquear el almacenamiento local. */ }
+    }
+
+    async function sincronizarPuntoTrabajoConNube(ubicacion) {
+      if (!usuarioActual) return;
+      const email = String(usuarioActual.email).toLowerCase();
+      try {
+        const { error } = await client.from('vendedores_ubicacion').upsert({
+          email, ubicacion, actualizado_por: email, actualizado_en: new Date().toISOString()
+        }, { onConflict: 'email' });
+        if (error) console.warn('No se pudo publicar el punto de trabajo:', error.message || error);
+      } catch (error) {
+        console.warn('No se pudo publicar el punto de trabajo:', error?.message || error);
+      }
+    }
+
     async function cargarUbicacionAsignada() {
       ubicacionAsignada = null;
-      if (!usuarioActual) return;
-      try {
-        const { data, error } = await client.from('vendedores_ubicacion')
-          .select('ubicacion').eq('email', String(usuarioActual.email).toLowerCase()).maybeSingle();
-        if (!error && data && UBICACIONES_INVENTARIO.includes(data.ubicacion)) ubicacionAsignada = data.ubicacion;
-      } catch (_) { /* Si la tabla aún no existe, el panel sigue funcionando sin restricción. */ }
+      if (!usuarioActual) { aplicarRestriccionUbicacion(); return; }
+      const email = String(usuarioActual.email).toLowerCase();
+      let punto = leerPuntoTrabajoHoy(email);
+      if (!punto) {
+        // Primer ingreso del día: se sugiere el último punto usado o el que quedó
+        // registrado antes; el trabajador puede cambiarlo con un toque.
+        try {
+          const ultimo = localStorage.getItem(claveUltimoPuntoTrabajo(email));
+          if (UBICACIONES_INVENTARIO.includes(ultimo)) punto = ultimo;
+        } catch (_) { /* sin almacenamiento local */ }
+        if (!punto) {
+          try {
+            const { data, error } = await client.from('vendedores_ubicacion')
+              .select('ubicacion').eq('email', email).maybeSingle();
+            if (!error && data && UBICACIONES_INVENTARIO.includes(data.ubicacion)) punto = data.ubicacion;
+          } catch (_) { /* Si la tabla aún no existe, seguimos con el punto por defecto. */ }
+        }
+        if (!punto) punto = 'Tienda Local';
+        guardarPuntoTrabajoHoy(email, punto);
+        void sincronizarPuntoTrabajoConNube(punto);
+      }
+      ubicacionAsignada = punto;
       aplicarRestriccionUbicacion();
+    }
+
+    function renderizarSelectoresPuntoTrabajo() {
+      const iconos = { 'Tienda Local': '🏬', 'Alpha Móvil 1': '🚐', 'Alpha Móvil 2': '🚐', 'Barbería': '💈' };
+      const html = UBICACIONES_INVENTARIO.map(ubicacion => {
+        const activo = ubicacion === ubicacionAsignada;
+        return `<button type="button" class="punto-trabajo-chip${activo ? ' activo' : ''}" aria-pressed="${activo}" onclick="elegirMiPuntoTrabajo('${escaparHTML(ubicacion)}')">
+          <span class="ico" aria-hidden="true">${iconos[ubicacion] || '📍'}</span>
+          <span class="txt"><strong>${escaparHTML(ubicacion)}</strong><small>${activo ? 'Trabajando hoy aquí' : 'Trabajar aquí'}</small></span>
+        </button>`;
+      }).join('');
+      ['selectorMiPuntoTrabajo', 'puntoTrabajoAsistencia'].forEach(id => {
+        const contenedor = document.getElementById(id);
+        if (contenedor) contenedor.innerHTML = html;
+      });
     }
 
     function aplicarRestriccionUbicacion() {
       const campo = document.getElementById('vtaCanal');
       const aviso = document.getElementById('posUbicacionBloqueo');
       const resumen = document.getElementById('resumenInventarioVenta');
-      if (ubicacionAsignada) {
-        if (campo) campo.value = ubicacionAsignada;
-        if (resumen) resumen.classList.add('hidden');
-        if (aviso) {
-          aviso.textContent = `📍 Vendiendo desde: ${ubicacionAsignada}. Un administrador asignó tu ubicación; no puedes cambiarla al vender.`;
+      if (ubicacionAsignada && campo) campo.value = ubicacionAsignada;
+      if (resumen) resumen.classList.remove('hidden');
+      if (aviso) {
+        if (ubicacionAsignada) {
+          aviso.textContent = `📍 Hoy trabajas en ${ubicacionAsignada}. Toca otra ubicación para cambiar tu punto de trabajo del día.`;
           aviso.classList.remove('hidden');
+        } else {
+          aviso.classList.add('hidden');
         }
-      } else {
-        if (resumen) resumen.classList.remove('hidden');
-        if (aviso) aviso.classList.add('hidden');
       }
+      renderizarSelectoresPuntoTrabajo();
+    }
+
+    function elegirMiPuntoTrabajo(ubicacion) {
+      if (!usuarioActual || !UBICACIONES_INVENTARIO.includes(ubicacion)) return;
+      const campo = document.getElementById('vtaCanal');
+      if (ubicacion === ubicacionAsignada && campo?.value === ubicacion) return;
+      if (!carritoCompatibleConCanal(ubicacion)) {
+        return alert(`Para trabajar desde ${ubicacion}, primero retira del carrito los productos agregados desde la otra ubicación.`);
+      }
+      ubicacionAsignada = ubicacion;
+      guardarPuntoTrabajoHoy(usuarioActual.email, ubicacion);
+      if (campo) campo.value = ubicacion;
+      grupoSeleccionadoVenta = null;
+      aplicarRestriccionUbicacion();
+      filtrarPerfumesVenta();
+      void guardarBorradorVenta();
+      mostrarAviso(`Listo: hoy trabajas en ${ubicacion}.`, 'success');
+      void sincronizarPuntoTrabajoConNube(ubicacion);
     }
 
     async function cargarAsignaciones() {
       const panel = document.getElementById('panelAsignacion');
       if (!esAdmin()) { panel?.classList.add('hidden'); return; }
-      if (!panel) return;
       if (!panel) return;
       panel.classList.remove('hidden');
       const lista = document.getElementById('listaAsignaciones');
@@ -786,76 +864,22 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         void cargarUsuariosAdmin();
       } catch (error) {
         asignacionesCache = [];
-        if (lista) lista.innerHTML = '<p class="contactos-error">No se pudo cargar. Ejecuta el script SQL de asignación de ubicación.</p>';
+        if (lista) lista.innerHTML = '<p class="contactos-error">No se pudo cargar. Ejecuta el script SQL del punto de trabajo (panel/database/vendedores-ubicacion.sql).</p>';
       }
     }
 
     function renderizarAsignaciones() {
       const lista = document.getElementById('listaAsignaciones');
-      const datalist = document.getElementById('listaCorreosTrabajadores');
       if (!lista) return;
-      const correos = new Set(asignacionesCache.map(item => item.email));
-      (listaVentasCache || []).forEach(venta => { if (venta.vendedor_email) correos.add(venta.vendedor_email); });
-      (listaAsistenciaCache || []).forEach(registro => { if (registro.vendedor_email) correos.add(registro.vendedor_email); });
-      if (datalist) datalist.innerHTML = [...correos].map(correo => `<option value="${escaparHTML(correo)}"></option>`).join('');
       if (!asignacionesCache.length) {
-        lista.innerHTML = '<p class="empty-msg">Sin asignaciones guardadas. Elige un trabajador y una ubicación para empezar.</p>';
+        lista.innerHTML = '<p class="empty-msg">Aún no hay puntos de trabajo elegidos. Cada trabajador elige el suyo al iniciar sesión en Vender o Asistencia.</p>';
         return;
       }
       lista.innerHTML = asignacionesCache.map(item => `
         <div class="asis-asignacion-row">
-          <div><strong>${escaparHTML(item.email)}</strong><small>${item.actualizado_en ? 'Actualizado: ' + new Date(item.actualizado_en).toLocaleString('es-PE') : ''}</small></div>
+          <div><strong>${escaparHTML(item.email)}</strong><small>${item.actualizado_en ? 'Elegido: ' + new Date(item.actualizado_en).toLocaleString('es-PE') : ''}</small></div>
           <span class="badge badge-ok">${escaparHTML(item.ubicacion)}</span>
-          <div class="asis-asignacion-acciones">
-            <button type="button" class="btn-sec" onclick="editarAsignacionTrabajador('${escaparHTML(item.email)}', '${escaparHTML(item.ubicacion)}')">✏️ Cambiar</button>
-            <button type="button" class="btn-del" onclick="quitarAsignacionTrabajador('${escaparHTML(item.email)}')">🗑️ Quitar</button>
-          </div>
         </div>`).join('');
-    }
-
-    function editarAsignacionTrabajador(email, ubicacion) {
-      const campoCorreo = document.getElementById('asignarCorreo');
-      const campoUbicacion = document.getElementById('asignarUbicacion');
-      if (campoCorreo) campoCorreo.value = email;
-      if (campoUbicacion) campoUbicacion.value = ubicacion;
-      campoCorreo?.focus();
-    }
-
-    async function guardarAsignacionTrabajador() {
-      if (!esAdmin()) return alert('Solo un administrador puede asignar ubicaciones.');
-      const email = String(document.getElementById('asignarCorreo').value || '').trim().toLowerCase();
-      const ubicacion = document.getElementById('asignarUbicacion').value;
-      if (!email || !email.includes('@')) return mostrarAviso('Escribe un correo válido.', 'error');
-      if (!UBICACIONES_INVENTARIO.includes(ubicacion)) return mostrarAviso('Elige una ubicación válida.', 'error');
-      const boton = document.getElementById('btnGuardarAsignacion');
-      boton.disabled = true;
-      try {
-        const { error } = await client.from('vendedores_ubicacion').upsert({
-          email, ubicacion, actualizado_por: String(usuarioActual.email).toLowerCase(), actualizado_en: new Date().toISOString()
-        }, { onConflict: 'email' });
-        if (error) throw error;
-        mostrarAviso(`${email} ahora trabaja en ${ubicacion}.`, 'success');
-        if (email === String(usuarioActual.email).toLowerCase()) await cargarUbicacionAsignada();
-        await cargarAsignaciones();
-      } catch (error) {
-        mostrarAviso('No se guardó la asignación: ' + (error.message || error), 'error');
-      } finally { boton.disabled = false; }
-    }
-
-    async function quitarAsignacionTrabajador(emailDelListado) {
-      if (!esAdmin()) return alert('Solo un administrador puede asignar ubicaciones.');
-      const email = String(emailDelListado || document.getElementById('asignarCorreo').value || '').trim().toLowerCase();
-      if (!email) return mostrarAviso('Escribe el correo del trabajador.', 'error');
-      if (!confirm(`¿Quitar la asignación de ubicación de ${email}? Podrá elegir libremente al vender.`)) return;
-      try {
-        const { error } = await client.from('vendedores_ubicacion').delete().eq('email', email);
-        if (error) throw error;
-        if (email === String(usuarioActual.email).toLowerCase()) { ubicacionAsignada = null; aplicarRestriccionUbicacion(); }
-        mostrarAviso('Asignación quitada.', 'success');
-        await cargarAsignaciones();
-      } catch (error) {
-        mostrarAviso('No se pudo quitar la asignación: ' + (error.message || error), 'error');
-      }
     }
 
     function mostrarTab(tab) {
@@ -1054,8 +1078,14 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       document.getElementById('grpTamanoVacios').classList.toggle('hidden', !esVacio);
       document.getElementById('grpTamanoBotella').classList.toggle('hidden', esVacio);
       document.getElementById('grpAudioPerfume').classList.toggle('hidden', esVacio);
-      document.getElementById('grpUbicacionStock').classList.toggle('hidden', !esPerfume);
       document.getElementById('grpPreciosDecant').classList.toggle('hidden', stkTipoVal !== 'Perfume Sellado');
+
+      const infoUbicacion = document.getElementById('infoUbicacionStock');
+      if (infoUbicacion) {
+        infoUbicacion.innerHTML = esVacio
+          ? '♻️ Envases compartidos <span>Los envases vacíos no se asignan a una ubicación; se usan en cualquier punto de venta.</span>'
+          : '🏬 Tienda Local <span>Todo producto nuevo entra aquí automáticamente. Al guardar podrás abastecer los carros.</span>';
+      }
       
       document.getElementById('lblPrecioStock').innerText = esVacio ? 'Costo Total del Lote (S/)' : 'Costo Comprado (S/)';
       document.getElementById('lblCantidadStock').innerText = esVacio ? 'Cantidad de envases en el Lote' : 'Cantidad inicial de frascos';
@@ -1255,7 +1285,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
               ${admin ? `<span>Costo S/ ${Number(fila.precio || 0).toFixed(2)}</span>` : ''}
             </div>
             ${admin ? `
-              <p class="inventory-average-help">Registra la compra; el costo promedio se actualizará para el stock de esta ubicación.</p>
+              <p class="inventory-average-help">Registra la compra: las botellas entran a <strong>Tienda Local</strong> y el costo promedio se actualizará allí. Luego podrás abastecer los carros.</p>
               <div class="inventory-purchase-fields">
                 <div><label for="modalAñadir-${fila.id}">Botellas compradas</label><input type="number" id="modalAñadir-${fila.id}" min="1" step="1" value="1" inputmode="numeric" required></div>
                 <div><label for="modalCosto-${fila.id}">Costo por botella (S/)</label><input type="number" id="modalCosto-${fila.id}" min="0" step="0.01" value="${Number(fila.precio || 0).toFixed(2)}" inputmode="decimal" required></div>
@@ -1285,8 +1315,16 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         </section>`;
       }).join('');
 
+      const hayStockLocalSellado = producto.tipo === 'Perfume Sellado' && listaProductos.some(p =>
+        p.tipo === 'Perfume Sellado'
+        && normalizarTexto(p.nombre) === nombreNormalizado
+        && (p.tamano || '100ml') === (producto.tamano || '100ml')
+        && (p.ubicacion_stock || 'Tienda Local') === 'Tienda Local'
+        && (Number(p.stock) || 0) > 0);
+
       const accionesFragancia = [
         admin && !esEnvase && filaReferencia ? `<button type="button" class="btn-sec" onclick="abrirModalImagenProducto(${filaReferencia.id})">🖼️ Cambiar imagen</button>` : '',
+        admin && hayStockLocalSellado ? `<button type="button" class="btn-add" onclick="abastecerCarrosDesdeDetalle()">🚚 Abastecer carros</button>` : '',
         admin && producto.tipo === 'Perfume Sellado' && filaReferencia ? `<button type="button" class="btn-sec" onclick="editarPreciosDecant(${filaReferencia.id})">💰 Precios de decants</button>` : '',
         admin && esGrupo && totalUnidades > 0 ? `<button type="button" class="btn-sec" onclick="cerrarModalInventario();moverPerfumeAbierto(${referencia})">↔️ Cambiar de ubicación</button>` : '',
         admin && abierto ? `<button type="button" class="btn-del" onclick="eliminarUnPerfumeAbierto(${referencia})">🗑️ Eliminar 1 frasco abierto</button>` : ''
@@ -2024,6 +2062,217 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       cargarTodo();
     }
 
+    // --- Abastecer los carros: el stock siempre sale de Tienda Local ---
+    let abastecerProductoActual = null;
+    let abastecerFilasOrigen = [];
+    const DESTINOS_ABASTECER = ['Alpha Móvil 1', 'Alpha Móvil 2', 'Barbería'];
+
+    function abastecerTotalDisponible() {
+      return abastecerFilasOrigen.reduce((total, fila) => total + Math.max(0, Number(fila.stock) || 0), 0);
+    }
+
+    function abrirModalAbastecerProducto(producto, filasOrigen = null) {
+      if (!producto) return;
+      const origen = (Array.isArray(filasOrigen) && filasOrigen.length ? filasOrigen : [producto])
+        .filter(fila => fila && fila.id)
+        .map(fila => ({
+          id: fila.id,
+          stock: Math.max(0, Number(fila.stock) || 0),
+          ml_restantes: fila.ml_restantes === undefined ? null : fila.ml_restantes,
+          tamano: fila.tamano || producto.tamano
+        }));
+      if (!origen.length) return;
+      abastecerProductoActual = producto;
+      abastecerFilasOrigen = origen;
+      const stockTotal = abastecerTotalDisponible();
+      document.getElementById('abastecerNombre').innerText = `${producto.nombre} · ${producto.tamano || ''}`.trim();
+      document.getElementById('abastecerStockTotal').innerText = String(stockTotal);
+      document.getElementById('abastecerDestinos').innerHTML = DESTINOS_ABASTECER.map(destino => `
+        <div class="abastecer-destino">
+          <span class="abastecer-destino-icono" aria-hidden="true">${ICONOS_UBICACION[destino] || '🚐'}</span>
+          <div class="abastecer-destino-info"><strong>${escaparHTML(destino)}</strong><small>Enviar a este punto</small></div>
+          <div class="abastecer-cantidad">
+            <button type="button" onclick="cambiarCantidadAbastecer('${escaparHTML(destino)}', -1)" aria-label="Quitar una unidad para ${escaparHTML(destino)}">−</button>
+            <input type="number" min="0" max="${stockTotal}" step="1" value="0" inputmode="numeric" data-abastecer="${escaparHTML(destino)}" aria-label="Unidades para ${escaparHTML(destino)}" oninput="actualizarResumenAbastecer()">
+            <button type="button" onclick="cambiarCantidadAbastecer('${escaparHTML(destino)}', 1)" aria-label="Agregar una unidad para ${escaparHTML(destino)}">+</button>
+          </div>
+        </div>`).join('');
+      actualizarResumenAbastecer();
+      document.getElementById('modalAbastecerProducto').classList.remove('hidden');
+      document.getElementById('abastecerDestinos').querySelector('input')?.focus();
+    }
+
+    function cerrarModalAbastecerProducto() {
+      document.getElementById('modalAbastecerProducto').classList.add('hidden');
+      abastecerProductoActual = null;
+      abastecerFilasOrigen = [];
+    }
+
+    // Botón "Abastecer carros" dentro del detalle de inventario: envía stock
+    // de Tienda Local a los carros sin necesidad de registrar una compra.
+    function abastecerCarrosDesdeDetalle() {
+      if (!esAdmin()) return alert('Acceso denegado: Solo los administradores pueden abastecer los carros.');
+      const producto = contextoEtiquetaActual?.producto;
+      if (!producto) return alert('Abre de nuevo el producto e inténtalo otra vez.');
+      const tamanoClave = producto.tamano || '100ml';
+      const nombreClave = normalizarTexto(producto.nombre);
+      const filasLocal = listaProductos.filter(p => p.tipo === 'Perfume Sellado'
+        && normalizarTexto(p.nombre) === nombreClave
+        && (p.tamano || '100ml') === tamanoClave
+        && (p.ubicacion_stock || 'Tienda Local') === 'Tienda Local'
+        && (Number(p.stock) || 0) > 0);
+      if (!filasLocal.length) return alert('No hay stock de este perfume en Tienda Local. Registra una compra para reponer.');
+      const productoParaAbastecer = {
+        ...filasLocal[0],
+        tipo: 'Perfume Sellado',
+        stock: filasLocal.reduce((total, fila) => total + Math.max(0, Number(fila.stock) || 0), 0),
+        ubicacion_stock: 'Tienda Local',
+        ml_restantes: null
+      };
+      cerrarModalInventario();
+      abrirModalAbastecerProducto(productoParaAbastecer, filasLocal);
+    }
+
+    function cantidadesAbastecer() {
+      const cantidades = {};
+      document.querySelectorAll('#abastecerDestinos input[data-abastecer]').forEach(input => {
+        const destino = input.dataset.abastecer;
+        cantidades[destino] = Math.max(0, Math.floor(Number(input.value) || 0));
+      });
+      return cantidades;
+    }
+
+    function cambiarCantidadAbastecer(destino, cambio) {
+      const input = document.querySelector(`#abastecerDestinos input[data-abastecer="${destino}"]`);
+      if (!input || !abastecerProductoActual) return;
+      const total = abastecerTotalDisponible();
+      const usadas = Object.entries(cantidadesAbastecer()).filter(([d]) => d !== destino).reduce((suma, [, c]) => suma + c, 0);
+      const maximo = Math.max(0, total - usadas);
+      const actual = Math.max(0, Math.floor(Number(input.value) || 0));
+      input.value = String(Math.min(maximo, Math.max(0, actual + cambio)));
+      actualizarResumenAbastecer();
+    }
+
+    function actualizarResumenAbastecer() {
+      const producto = abastecerProductoActual;
+      const resumen = document.getElementById('abastecerResumen');
+      const boton = document.getElementById('btnConfirmarAbastecer');
+      if (!producto || !resumen || !boton) return;
+      const total = abastecerTotalDisponible();
+      const cantidades = cantidadesAbastecer();
+      const suma = Object.values(cantidades).reduce((acc, c) => acc + c, 0);
+      const quedan = total - suma;
+      const excede = suma > total;
+      resumen.classList.toggle('excede', excede);
+      const destinos = DESTINOS_ABASTECER.filter(d => cantidades[d] > 0)
+        .map(d => `${cantidades[d]} a ${NOMBRES_CORTOS_UBICACION[d] || d}`);
+      resumen.textContent = excede
+        ? `No puedes repartir más de ${total} ${total === 1 ? 'unidad' : 'unidades'}.`
+        : suma > 0
+          ? `${destinos.join(' · ')} · Quedan ${Math.max(0, quedan)} en Tienda Local`
+          : `Todo se queda en Tienda Local (${total} ${total === 1 ? 'unidad' : 'unidades'}).`;
+      boton.disabled = suma <= 0 || excede;
+      boton.textContent = suma > 0 && !excede
+        ? `🚚 Abastecer ${suma} ${suma === 1 ? 'unidad' : 'unidades'}`
+        : 'Abastecer carros';
+    }
+
+    async function confirmarAbastecerProducto() {
+      const producto = abastecerProductoActual;
+      if (!producto) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return alert('Sin conexión a internet. El producto quedó en Tienda Local y no se abastecieron los carros.');
+      }
+      const cantidades = cantidadesAbastecer();
+      const stockInicial = abastecerTotalDisponible();
+      const suma = Object.values(cantidades).reduce((acc, c) => acc + c, 0);
+      if (suma <= 0) return alert('Indica cuántas unidades quieres enviar a los carros.');
+      if (suma > stockInicial) return actualizarResumenAbastecer();
+      const boton = document.getElementById('btnConfirmarAbastecer');
+      boton.disabled = true;
+      boton.textContent = 'Abasteciendo…';
+
+      const baseFila = {
+        nombre: producto.nombre,
+        tipo: producto.tipo,
+        tamano: producto.tamano,
+        precio: producto.precio,
+        precio_sugerido: producto.precio_sugerido,
+        precio_decant_3ml: producto.precio_decant_3ml,
+        precio_decant_5ml: producto.precio_decant_5ml,
+        precio_decant_10ml: producto.precio_decant_10ml,
+        precio_decant_30ml: producto.precio_decant_30ml,
+        imagen_url: producto.imagen_url,
+        audio_url: producto.audio_url || null
+      };
+      const originales = abastecerFilasOrigen.map(fila => ({ ...fila }));
+      const enviado = {};
+      const creados = [];
+      try {
+        for (const fila of abastecerFilasOrigen) {
+          const stockFila = Math.max(0, Number(fila.stock) || 0);
+          let disponible = stockFila;
+          if (disponible <= 0) continue;
+          const mlUnidad = fila.ml_restantes != null && stockFila > 0 ? Number(fila.ml_restantes) / stockFila : null;
+          for (const destino of DESTINOS_ABASTECER) {
+            const falta = (cantidades[destino] || 0) - (enviado[destino] || 0);
+            if (falta <= 0) continue;
+            const tomar = Math.min(falta, disponible);
+            if (tomar <= 0) continue;
+            const nuevoStock = disponible - tomar;
+            const cambiosOrigen = { stock: nuevoStock };
+            if (mlUnidad != null) cambiosOrigen.ml_restantes = Math.max(0, mlUnidad * nuevoStock);
+            const { data: actualizada, error: errorUpdate } = await client.from('productos')
+              .update(cambiosOrigen)
+              .eq('id', fila.id)
+              .eq('stock', disponible)
+              .select('id').maybeSingle();
+            if (errorUpdate || !actualizada) throw new Error(errorUpdate?.message || 'El inventario cambió mientras se abastecía.');
+            const filaDestino = { ...baseFila, stock: tomar, ubicacion_stock: destino };
+            if (mlUnidad != null) filaDestino.ml_restantes = mlUnidad * tomar;
+            const { data: creada, error: errorInsert } = await client.from('productos').insert([filaDestino]).select('id').single();
+            if (errorInsert || !creada) throw new Error(errorInsert?.message || `No se pudo crear el stock en ${destino}.`);
+            creados.push({ id: creada.id, destino, cantidad: tomar });
+            disponible = nuevoStock;
+            enviado[destino] = (enviado[destino] || 0) + tomar;
+          }
+        }
+      } catch (error) {
+        for (const creado of [...creados].reverse()) {
+          await client.from('productos').delete().eq('id', creado.id);
+        }
+        for (const original of originales) {
+          const restauracion = { stock: original.stock };
+          if (original.ml_restantes != null) restauracion.ml_restantes = original.ml_restantes;
+          await client.from('productos').update(restauracion).eq('id', original.id);
+        }
+        boton.disabled = false;
+        actualizarResumenAbastecer();
+        return alert('No se pudo abastecer los carros: ' + (error.message || error));
+      }
+
+      let errorMovimiento = null;
+      for (const creado of creados) {
+        const error = await registrarMovimientoInventario({
+          producto_id: String(producto.id),
+          producto_nombre: producto.nombre,
+          producto_tipo: producto.tipo,
+          producto_tamano: producto.tamano,
+          tipo_movimiento: 'traslado',
+          cantidad: creado.cantidad,
+          ubicacion_origen: 'Tienda Local',
+          ubicacion_destino: creado.destino
+        });
+        if (error) errorMovimiento = error;
+      }
+      const resumen = creados.map(c => `${c.cantidad} a ${NOMBRES_CORTOS_UBICACION[c.destino] || c.destino}`).join(' · ');
+      const restante = stockInicial - suma;
+      cerrarModalAbastecerProducto();
+      mostrarAviso(`🚚 Carros abastecidos: ${resumen}. Quedan ${restante} en Tienda Local.`, 'success');
+      if (errorMovimiento) console.warn('No se registró algún movimiento de abastecimiento:', errorMovimiento);
+      await cargarTodo();
+    }
+
     async function eliminarUnPerfumeAbierto(grupoIdx) {
       if (!esAdmin()) return alert('Acceso denegado: Solo los administradores pueden modificar el inventario.');
       const grupo = gruposAbiertosInventario[grupoIdx];
@@ -2467,29 +2716,54 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       if (!campoCosto.value.trim()) return alert('Ingresa el costo de compra por botella.');
       const costoNuevo = Number(campoCosto.value);
       if (!Number.isFinite(costoNuevo) || costoNuevo < 0) return alert('Ingresa un costo de compra válido por botella.');
-      const stockActual = Number(producto.stock) || 0;
-      const nuevoStock = stockActual + cantidad;
-      const mismaUbicacion = listaProductos.filter(p => p.tipo === 'Perfume Sellado'
+      // La compra siempre entra a Tienda Local; desde ahí se abastecen los carros.
+      const filasLocal = listaProductos.filter(p => p.tipo === 'Perfume Sellado'
         && p.nombre === producto.nombre
         && (p.tamano || '100ml') === (producto.tamano || '100ml')
-        && p.ubicacion_stock === producto.ubicacion_stock);
-      const stockUbicacion = mismaUbicacion.reduce((total, p) => total + Math.max(0, Number(p.stock) || 0), 0);
-      const valorUbicacion = mismaUbicacion.reduce((total, p) => total + Math.max(0, Number(p.stock) || 0) * Math.max(0, Number(p.precio) || 0), 0);
-      const costoPromedio = (valorUbicacion + cantidad * costoNuevo) / (stockUbicacion + cantidad);
-      const idsUbicacion = mismaUbicacion.map(p => p.id);
-      const { data, error } = await client.from('productos').update({ stock: nuevoStock, precio: costoPromedio })
-        .eq('id', id).eq('stock', stockActual).select('id').maybeSingle();
-      if (error || !data) return alert('No se pudo registrar la compra. Actualiza el inventario e inténtalo de nuevo.' + (error?.message ? ` ${error.message}` : ''));
-      const idsRestantes = idsUbicacion.filter(filaId => Number(filaId) !== Number(id));
-      if (idsRestantes.length) {
-        const { error: errorCosto } = await client.from('productos').update({ precio: costoPromedio }).in('id', idsRestantes);
+        && (p.ubicacion_stock || 'Tienda Local') === 'Tienda Local');
+      const stockLocal = filasLocal.reduce((total, p) => total + Math.max(0, Number(p.stock) || 0), 0);
+      const valorLocal = filasLocal.reduce((total, p) => total + Math.max(0, Number(p.stock) || 0) * Math.max(0, Number(p.precio) || 0), 0);
+      const costoPromedio = (valorLocal + cantidad * costoNuevo) / (stockLocal + cantidad);
+      const filaLocal = filasLocal.find(p => String(p.id) === String(id)) || filasLocal[0] || null;
+      const stockFilaLocal = filaLocal ? Math.max(0, Number(filaLocal.stock) || 0) : 0;
+
+      let idDestino = filaLocal ? filaLocal.id : null;
+      if (filaLocal) {
+        const { data, error } = await client.from('productos')
+          .update({ stock: stockFilaLocal + cantidad, precio: costoPromedio })
+          .eq('id', filaLocal.id).eq('stock', stockFilaLocal).select('id').maybeSingle();
+        if (error || !data) return alert('No se pudo registrar la compra. Actualiza el inventario e inténtalo de nuevo.' + (error?.message ? ` ${error.message}` : ''));
+      } else {
+        const { data, error } = await client.from('productos').insert([{
+          nombre: producto.nombre,
+          tipo: 'Perfume Sellado',
+          tamano: producto.tamano,
+          precio: costoNuevo,
+          precio_sugerido: producto.precio_sugerido,
+          precio_decant_3ml: producto.precio_decant_3ml,
+          precio_decant_5ml: producto.precio_decant_5ml,
+          precio_decant_10ml: producto.precio_decant_10ml,
+          precio_decant_30ml: producto.precio_decant_30ml,
+          stock: cantidad,
+          ubicacion_stock: 'Tienda Local',
+          ml_restantes: null,
+          imagen_url: producto.imagen_url,
+          audio_url: producto.audio_url || null
+        }]).select('id').single();
+        if (error || !data) return alert('No se pudo registrar la compra en Tienda Local. Actualiza el inventario e inténtalo de nuevo.' + (error?.message ? ` ${error.message}` : ''));
+        idDestino = data.id;
+      }
+
+      const idsOtrasLocal = filasLocal.filter(p => String(p.id) !== String(idDestino)).map(p => p.id);
+      if (idsOtrasLocal.length) {
+        const { error: errorCosto } = await client.from('productos').update({ precio: costoPromedio }).in('id', idsOtrasLocal);
         if (errorCosto) {
-          const { error: errorReversion } = await client.from('productos').update({ stock: stockActual, precio: producto.precio })
-            .eq('id', id).eq('stock', nuevoStock);
-          if (errorReversion) return alert('La compra se registró, pero no se pudo aplicar el costo promedio a todos los registros. Contacta al administrador antes de registrar más stock.');
+          if (filaLocal) await client.from('productos').update({ stock: stockFilaLocal, precio: filaLocal.precio }).eq('id', filaLocal.id);
+          else if (idDestino) await client.from('productos').delete().eq('id', idDestino);
           return alert('No se pudo aplicar el costo promedio. Se revirtió el ingreso de stock; inténtalo de nuevo. ' + errorCosto.message);
         }
       }
+
       const errorMovimiento = await registrarMovimientoInventario({
         producto_id: String(producto.id),
         producto_nombre: producto.nombre,
@@ -2497,17 +2771,43 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         producto_tamano: producto.tamano,
         tipo_movimiento: 'compra',
         cantidad,
-        ubicacion_destino: producto.ubicacion_stock,
+        ubicacion_destino: 'Tienda Local',
         costo_unitario: costoNuevo,
         costo_total: costoNuevo * cantidad
       });
-      if (errorMovimiento) {
-        alert('El stock y el costo promedio se actualizaron, pero no se guardó el historial de compra. Ejecuta database/inventario-movimientos.sql y avisa al administrador.');
-        cargarTodo();
-        return;
+      if (errorMovimiento) console.warn('No se guardó el historial de compra:', errorMovimiento);
+
+      const filasLocalActualizadas = filasLocal.map(p => ({
+        ...p,
+        stock: String(p.id) === String(idDestino) ? stockFilaLocal + cantidad : p.stock,
+        precio: costoPromedio
+      }));
+      if (!filaLocal) {
+        filasLocalActualizadas.push({
+          id: idDestino,
+          nombre: producto.nombre,
+          tipo: 'Perfume Sellado',
+          tamano: producto.tamano,
+          precio: costoPromedio,
+          stock: cantidad,
+          ml_restantes: null,
+          ubicacion_stock: 'Tienda Local'
+        });
       }
-      alert(`Compra registrada: ${cantidad} ${cantidad === 1 ? 'frasco' : 'frascos'} de "${producto.nombre}" en ${producto.ubicacion_stock || 'Tienda Local'}. Costo promedio por botella en esa ubicación: S/ ${costoPromedio.toFixed(2)}.`);
-      cargarTodo();
+      const productoParaAbastecer = {
+        ...producto,
+        id: idDestino,
+        tipo: 'Perfume Sellado',
+        precio: costoPromedio,
+        stock: filasLocalActualizadas.reduce((total, p) => total + Math.max(0, Number(p.stock) || 0), 0),
+        ubicacion_stock: 'Tienda Local',
+        ml_restantes: null
+      };
+      void cargarTodo();
+      mostrarAviso(`Compra registrada: ${cantidad} ${cantidad === 1 ? 'frasco' : 'frascos'} de "${producto.nombre}" en Tienda Local. Ahora puedes abastecer los carros.`, 'success');
+      if (errorMovimiento) mostrarAviso('La compra se guardó, pero no el historial. Ejecuta database/inventario-movimientos.sql.', 'error');
+      cerrarModalInventario();
+      abrirModalAbastecerProducto(productoParaAbastecer, filasLocalActualizadas);
     }
 
     async function editarPreciosDecant(id) {
@@ -3199,18 +3499,8 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
     }
 
     function elegirCanalVenta(ubicacion) {
-      if (ubicacionAsignada) {
-        return mostrarAviso(`Tu ubicación asignada es ${ubicacionAsignada}. Pide a un administrador si necesitas cambiarla.`, 'error');
-      }
-      const campo = document.getElementById('vtaCanal');
-      if (!UBICACIONES_INVENTARIO.includes(ubicacion) || campo.value === ubicacion) return;
-      if (!carritoCompatibleConCanal(ubicacion)) {
-        return alert('Para cambiar la ubicación de la venta, primero retira del carrito los productos agregados desde la otra ubicación.');
-      }
-      campo.value = ubicacion;
-      grupoSeleccionadoVenta = null;
-      filtrarPerfumesVenta();
-      guardarBorradorVenta();
+      if (!UBICACIONES_INVENTARIO.includes(ubicacion)) return;
+      elegirMiPuntoTrabajo(ubicacion);
     }
 
     function origenParaTrasladoVenta(grupo, destino) {
@@ -3268,14 +3558,15 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       }
       // Los envases vacíos no dependen de la ubicación: no cambiamos el punto de venta.
       if (destino !== campo.value && !ctx.esEnvase) {
-        if (ubicacionAsignada) {
-          return mostrarAviso(`Ese perfume no está registrado en ${ubicacionAsignada}. No puedes venderlo desde otra ubicación.`, 'error');
-        }
         if (!carritoCompatibleConCanal(destino)) {
           return alert(`Ese perfume solo tiene stock en ${destino}. Retira del carrito los productos de otra ubicación para venderlo desde ahí.`);
         }
+        ubicacionAsignada = destino;
+        guardarPuntoTrabajoHoy(usuarioActual.email, destino);
         campo.value = destino;
-        guardarBorradorVenta();
+        aplicarRestriccionUbicacion();
+        void guardarBorradorVenta();
+        void sincronizarPuntoTrabajoConNube(destino);
       }
       grupoSeleccionadoVenta = grupo.clave;
       filtrarPerfumesVenta();
@@ -4089,7 +4380,7 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
         precio_decant_10ml: tipo === 'Perfume Sellado' ? (document.getElementById('stkPrecioDecant10').value === '' ? null : parseFloat(document.getElementById('stkPrecioDecant10').value)) : null,
         precio_decant_30ml: tipo === 'Perfume Sellado' ? (document.getElementById('stkPrecioDecant30').value === '' ? null : parseFloat(document.getElementById('stkPrecioDecant30').value)) : null,
         stock: cantidadReg,
-        ubicacion_stock: ['Perfume Sellado', 'Perfume para Decant'].includes(tipo) ? document.getElementById('stkUbicacion').value : null,
+        ubicacion_stock: ['Perfume Sellado', 'Perfume para Decant'].includes(tipo) ? 'Tienda Local' : null,
         imagen_url: imagenInput || null,
         audio_url: null
       };
@@ -4128,12 +4419,34 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
           costo_unitario: costoUnitarioCalculado,
           costo_total: costoUnitarioCalculado * cantidadReg
         });
-        alert('Registrado correctamente');
+        const productoParaAbastecer = {
+          id: productoCreado.id,
+          nombre: nuevo.nombre,
+          tipo: nuevo.tipo,
+          tamano: nuevo.tamano,
+          precio: nuevo.precio,
+          precio_sugerido: nuevo.precio_sugerido,
+          precio_decant_3ml: nuevo.precio_decant_3ml,
+          precio_decant_5ml: nuevo.precio_decant_5ml,
+          precio_decant_10ml: nuevo.precio_decant_10ml,
+          precio_decant_30ml: nuevo.precio_decant_30ml,
+          stock: cantidadReg,
+          ml_restantes: nuevo.tipo === 'Perfume para Decant' ? cantidadReg * (parseInt(tamanoValor) || 100) : null,
+          ubicacion_stock: nuevo.ubicacion_stock,
+          imagen_url: nuevo.imagen_url,
+          audio_url: nuevo.audio_url
+        };
         if (errorMovimiento) alert('El producto se creó, pero no se pudo guardar su movimiento. Ejecuta la configuración SQL del historial y vuelve a registrar la compra si corresponde.');
         document.getElementById('formStock').reset();
         toggleCamposStock();
         cerrarModalCrearProducto();
-        cargarTodo();
+        void cargarTodo();
+        if (nuevo.ubicacion_stock) {
+          mostrarAviso('Producto registrado en Tienda Local. Ahora puedes abastecer los carros.', 'success');
+          abrirModalAbastecerProducto(productoParaAbastecer);
+        } else {
+          alert('Registrado correctamente');
+        }
       }
     });
 
@@ -4397,20 +4710,18 @@ const SUPABASE_URL = 'https://zmvuueizrehqibjjcbgd.supabase.co';
       campo.addEventListener('input', guardarBorradorVenta);
       campo.addEventListener('change', () => {
         if (id === 'vtaCanal') {
-          if (ubicacionAsignada && campo.value !== ubicacionAsignada) {
-            campo.value = ubicacionAsignada;
-            mostrarAviso(`Tu ubicación asignada es ${ubicacionAsignada}. No puedes vender desde otra.`, 'error');
-            guardarBorradorVenta();
-            return;
-          }
           if (!carritoCompatibleConCanal(campo.value)) {
             const primerItem = carritoVenta[0];
             const producto = listaProductos.find(p => String(p.id) === String(primerItem.producto_id));
             campo.value = primerItem.ubicacion_stock || producto?.ubicacion_stock || 'Tienda Local';
             alert('Para cambiar la ubicación de la venta, primero retira del carrito los productos agregados desde la otra ubicación.');
-          } else {
+          } else if (UBICACIONES_INVENTARIO.includes(campo.value) && campo.value !== ubicacionAsignada && usuarioActual) {
+            ubicacionAsignada = campo.value;
+            guardarPuntoTrabajoHoy(usuarioActual.email, campo.value);
             grupoSeleccionadoVenta = null;
+            aplicarRestriccionUbicacion();
             filtrarPerfumesVenta();
+            void sincronizarPuntoTrabajoConNube(campo.value);
           }
         }
         guardarBorradorVenta();

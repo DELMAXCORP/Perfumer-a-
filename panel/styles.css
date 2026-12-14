@@ -345,6 +345,23 @@
   .inventory-create-heading { padding-right:38px; }
   .inventory-create-heading .traslado-cerrar { position:fixed; top:10px; right:10px; }
 }
+.inventory-create-ubicacion { display:flex; flex-direction:column; gap:2px; padding:10px 12px; border:1px solid rgba(133,184,143,.4); border-radius:9px; background:rgba(133,184,143,.1); color:var(--ivory); font-size:.82rem; font-weight:700; }
+.inventory-create-ubicacion span { color:var(--muted); font-size:.71rem; font-weight:400; line-height:1.35; }
+
+/* Abastecer los carros con un producto nuevo */
+.abastecer-ayuda { margin:10px 0 12px; color:var(--muted); font-size:.78rem; line-height:1.45; }
+.abastecer-ayuda strong { color:var(--gold-light); }
+.abastecer-destinos { display:grid; gap:8px; margin:0 0 10px; }
+.abastecer-destino { display:flex; align-items:center; gap:10px; padding:9px 11px; border:1px solid var(--border); border-radius:10px; background:rgba(2,19,38,.45); }
+.abastecer-destino-icono { font-size:1.2rem; line-height:1; }
+.abastecer-destino-info { display:flex; flex-direction:column; gap:1px; flex:1 1 auto; min-width:0; }
+.abastecer-destino-info strong { font-size:.8rem; }
+.abastecer-destino-info small { color:var(--muted); font-size:.65rem; }
+.abastecer-cantidad { display:flex; align-items:center; gap:5px; flex:0 0 auto; }
+.abastecer-cantidad button { width:36px; min-height:36px; margin:0; padding:0; font-size:1rem; }
+.abastecer-cantidad input { width:62px; min-height:36px; margin:0; padding:4px; text-align:center; font-weight:700; }
+.abastecer-resumen { margin:0 0 12px; padding:9px 11px; border:1px solid rgba(133,184,143,.45); border-radius:9px; background:rgba(133,184,143,.12); color:#bfe6c7; font-size:.76rem; font-weight:600; }
+.abastecer-resumen.excede { border-color:rgba(220,80,80,.6); background:rgba(220,80,80,.12); color:#ffb4b4; }
 .cash-note-editor { margin-bottom:12px; padding:12px; border:1px solid rgba(241,195,109,.25); border-radius:10px; background:rgba(201,144,54,.08); }
 .cash-note-editor label { color:var(--gold-light); }
 .cash-note-editor textarea { width:100%; min-height:76px; resize:vertical; }
@@ -1015,6 +1032,25 @@
 .traslado-reciente span { flex: 1 1 220px; }
 .traslado-reciente button { width: auto; min-height: 40px; margin: 0; padding: 6px 12px; font-size: .74rem; }
 .traslado-reciente .btn-sec { padding: 6px 9px; }
+
+/* Punto de trabajo elegido por el propio trabajador */
+.pos-punto-ayuda { margin: 0 0 8px; color: var(--muted); font-size: .7rem; line-height: 1.4; }
+.punto-trabajo-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 10px; }
+.punto-trabajo-chip { display: flex; align-items: center; gap: 7px; width: 100%; margin: 0; padding: 8px 9px; border: 1px solid rgba(241,195,109,.22); border-radius: 10px; background: rgba(2,19,38,.45); color: var(--ivory); text-align: left; font: inherit; }
+.punto-trabajo-chip:hover { border-color: var(--gold); filter: none; transform: none; }
+.punto-trabajo-chip.activo { border-color: var(--gold-light); background: rgba(201,144,54,.16); box-shadow: 0 0 0 2px rgba(201,144,54,.14); }
+.punto-trabajo-chip .ico { font-size: 1.05rem; line-height: 1; }
+.punto-trabajo-chip .txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.punto-trabajo-chip .txt strong { color: var(--ivory); font-size: .72rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.punto-trabajo-chip.activo .txt strong { color: var(--gold-light); }
+.punto-trabajo-chip .txt small { color: var(--muted); font-size: .64rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.punto-trabajo-chip.activo .txt small { color: var(--gold-light); }
+.punto-trabajo-card { margin: 14px 0; padding: 14px; border: 1px solid var(--gold); border-radius: 12px; background: rgba(201,144,54,.08); }
+.punto-trabajo-head h4 { margin: 0 0 4px; color: var(--gold-light); font-size: .92rem; }
+.punto-trabajo-head p { margin: 0 0 10px; color: var(--muted); font-size: .73rem; line-height: 1.4; }
+@media (max-width: 620px) {
+  .punto-trabajo-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* Asignación de ubicación por trabajador */
 .pos-ubicacion-bloqueo { margin: 0 0 10px; padding: 9px 11px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(201,144,54,.14); color: var(--gold-light); font-size: .74rem; line-height: 1.35; }

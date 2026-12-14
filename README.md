@@ -46,9 +46,17 @@ El panel usa **Supabase Auth** (correo y contraseña). La seguridad real no depe
 
 Sirve la carpeta con cualquier servidor HTTP estático y abre `index.html`. `catalogo.html` conserva compatibilidad con enlaces antiguos y redirige a la colección nueva.
 
-## Estructura publicada y seguridad
+## Estructura del repositorio
 
-Solo se publican los archivos necesarios para la tienda (`index.html`, `app.js`, estilos, módulos compartidos y `assets/`) y el panel (`panel/`). Los scripts SQL, las pruebas y la documentación interna se guardan **fuera de esta carpeta**, para que no se suban por accidente a GitHub Pages.
+- **Raíz**: tienda pública (`index.html`, `app.js`, `styles.css`, `alpha-data.js`, `store-core.js`, `product-metadata.js`, `decant-pricing.js`, `ticket.js`, `sw.js`, `manifest.webmanifest`) y `assets/`.
+- **`panel/`**: panel interno (ventas, inventario, asistencia, caja, reportes).
+- **`panel/database/`**: scripts SQL que se ejecutan a mano en el SQL Editor de Supabase.
+- **`panel/tests/`**: pruebas automatizadas de la impresora P15 (`npm test`).
+- **`panel/docs/`**: documentación de la impresora Marklife P15.
+- **`.github/workflows/pages.yml`**: publicación automática en GitHub Pages al hacer push a `main`.
+- Los respaldos, ZIP y artefactos locales quedan fuera del repositorio mediante `.gitignore`.
+
+Los scripts cuyo nombre aparece como `ALPHA-SQL/NN-....sql` viven en una carpeta privada **fuera de este repositorio**; los que están versionados aquí se encuentran en `panel/database/`.
 
 Antes de publicar, revisa en Supabase:
 
@@ -101,23 +109,32 @@ Los puntos de venta son ahora **Tienda Local, Alpha Móvil 1, Alpha Móvil 2 y B
 
 Si los traslados al carro 2 son rechazados por Supabase, ejecuta `ALPHA-SQL/11-permitir-alpha-movil-2.sql`: muestra los valores actuales, quita el CHECK antiguo, **normaliza primero** los datos («Alpha Móvil» → «Alpha Móvil 1», variantes sin tilde, etc.) y recién después crea la restricción con las cuatro ubicaciones. Si sale `23514: check constraint ... violated by some row`, significa que había filas con un valor no reconocido: el script ya las mueve a Tienda Local antes de crear el CHECK. La parte de `codigos_unidad` se omite sola si la tabla no existe o si no tiene una columna de ubicación reconocida (`ubicacion` o `ubicacion_stock`), para no dar error 42703. El panel mostrará el error exacto de la base de datos si aún falla algo; también revisa si la función `alpha_reservar_codigos` valida el parámetro `p_ubicacion` y amplíala si es necesario.
 
-## Asignación de ubicación por trabajador
+## Punto de trabajo elegido por el trabajador
 
-Un administrador puede decir dónde trabaja cada persona desde **⏱️ Asistencia → 👥 Asignar ubicación a trabajadores**: escribe el correo (o lo elige de la lista), selecciona Tienda Local, Alpha Móvil 1, Alpha Móvil 2 o Barbería y guarda. También puede cambiar o quitar la asignación.
+Cada persona elige dónde trabaja ese día desde su propia cuenta, sin que un administrador tenga que asignarlo. La elección está disponible en:
 
-Cuando ese trabajador abre **Vender**:
+- **Vender → 📍 Mi punto de trabajo de hoy**, sobre la lista de perfumes.
+- **⏱️ Asistencia → 📍 Mi punto de trabajo de hoy**, antes de marcar la entrada.
 
-- El panel fuerza el punto de venta asignado: los botones de ubicación se ocultan y aparece el aviso «📍 Vendiendo desde: … (asignado por administrador)».
-- No puede cambiar de ubicación manualmente. Si busca un perfume que no tiene en su carro pero sí en otro (por ejemplo, está en Alpha Móvil 2 y él trabaja en Alpha Móvil 1), la lista muestra «Sí en Móvil 2 · tócalo para traerlo». Al tocarlo aparece el mensaje «No tienes … en Alpha Móvil 1, pero sí en Alpha Móvil 2» y, si confirma, se mueve **1 unidad sellada** desde ese carro al suyo y el perfume queda listo para vender. Si hay más de una ubicación con stock, se elige la de otro carro o se pregunta cuál usar.
-- Si no hay asignación, el trabajador ve las cuatro ubicaciones y puede elegir libremente, como antes.
+Al tocar **Tienda Local, Alpha Móvil 1, Alpha Móvil 2 o Barbería**, la elección se guarda para la fecha actual en el dispositivo y se publica en `vendedores_ubicacion` para que administración vea el último punto de cada persona. Al día siguiente se sugiere el último punto usado y se puede cambiar con un toque.
 
-Antes de usar esta función hay que ejecutar una sola vez `ALPHA-SQL/10-asignacion-ubicacion-trabajadores.sql` (guardado en el Escritorio, fuera de la carpeta publicada). Crea la tabla `vendedores_ubicacion`, activa RLS, permite leerla a usuarios autenticados y solo permite escribirla a los correos de `ADMIN_EMAILS`. Si no se ejecuta, el panel sigue funcionando sin restricción. Si cambias la lista de administradores en `panel/app.js`, actualiza también los correos del SQL.
+Cuando un trabajador elige su punto:
+
+- El punto de venta se fija en esa ubicación: el stock, las ventas y la caja se registran desde ahí.
+- Si busca un perfume que no tiene en su punto pero sí en otro, la lista muestra «Sí en Móvil 2 · tócalo para traerlo». Al tocarlo se ofrece mover **1 unidad sellada** desde ese carro al suyo y el perfume queda listo para vender.
+- Si toca una ubicación con stock de otro punto, su punto de trabajo del día cambia a esa ubicación y se guarda la nueva elección.
+- Si el carrito ya tiene productos de otra ubicación, primero debe retirarlos para poder cambiar de punto (misma validación de siempre).
+
+En **⏱️ Asistencia**, los administradores ven la tarjeta **🗺️ Puntos de trabajo del equipo** con el último punto elegido por cada persona y la hora del cambio. Ya no existe un formulario para asignar ubicaciones.
+
+Para habilitar la publicación del punto de trabajo en Supabase hay que ejecutar una sola vez `panel/database/vendedores-ubicacion.sql`. Crea `vendedores_ubicacion`, activa RLS y permite que cada usuario autenticado lea los puntos del equipo y escriba únicamente su propia fila. Si no se ejecuta, la elección sigue funcionando en el dispositivo, pero administración no verá el cambio. Si la tabla ya existía con la política anterior, el script reemplaza las políticas y permite la escritura propia.
+
 
 ### Perfil de vendedor y usuarios registrados
 
 Cada persona puede personalizar su identidad en el panel con el botón **«✏️ Mi perfil»** del encabezado: nombre visible, teléfono, avatar (emoji), color y una biografía corta. El avatar y el nombre se muestran arriba de todo; los datos se guardan por correo en Supabase.
 
-Los administradores ven en **⏱️ Asistencia → 👥 Usuarios registrados** la lista de usuarios del equipo (perfiles creados, más los correos que aparecen en ventas y asistencia), con su avatar, nombre, teléfono, biografía y centro de trabajo asignado. Desde cada fila pueden pulsar **«📍 Asignar ubicación»** (rellena el formulario de asignación) o **«✏️ Perfil»** (editan el perfil de ese usuario).
+Los administradores ven en **⏱️ Asistencia → 👥 Usuarios registrados** la lista de usuarios del equipo (perfiles creados, más los correos que aparecen en ventas y asistencia), con su avatar, nombre, teléfono, biografía y el último punto de trabajo elegido. Desde cada fila pueden pulsar **«✏️ Perfil»** para editar el perfil de ese usuario.
 
 Antes de usar los perfiles hay que ejecutar una vez `ALPHA-SQL/12-perfiles-vendedor.sql` en el mismo proyecto de Supabase. Crea `perfiles_vendedor` con RLS: cada usuario crea y edita su propio perfil, todos pueden leerlos y los administradores pueden editar cualquiera. Si el SQL no se ejecuta, el panel sigue funcionando con el nombre por defecto.
 
@@ -153,3 +170,39 @@ Cuando la tienda pública registra un contacto nuevo en la tabla `contactos`, el
 - Aviso en pantalla con el nombre y teléfono (solo para administradores), sonido y un contador en la pestaña **📱 Contactos Marketing**. El contador se limpia al abrir esa pestaña.
 - Se usa **Supabase Realtime** sobre `INSERT` en `contactos`, con un respaldo que consulta la tabla cada 20 segundos por si Realtime no está publicado o se pierde la conexión.
 - Estado visible en **Contactos Marketing** («🔔 Avisos activos…»). Para que funcione, la tabla `contactos` debe estar en la publicación `supabase_realtime` y la política RLS debe permitir `SELECT` a los usuarios autenticados que deban recibir el aviso. Si un usuario no tiene permiso de lectura, no se le notifica, pero el resto del panel funciona igual.
+
+## Publicar en GitHub y GitHub Pages
+
+El proyecto es estático (HTML, CSS y JavaScript, sin compilación ni dependencias que instalar). La clave `SUPABASE_ANON_KEY` incluida en `supabaseClient.js` y `panel/supabaseClient.js` es la clave **anon**, pública por diseño; la seguridad depende de las políticas RLS de Supabase. Nunca subas la clave `service_role` ni archivos `.env`.
+
+### Primera subida
+
+```bash
+git init -b main
+git add .
+git commit -m "Initial commit"
+git remote add origin https://github.com/<tu-usuario>/<tu-repo>.git
+git push -u origin main
+```
+
+También puedes crear el repositorio vacío en GitHub y subir el ZIP del proyecto con **Add file → Upload files** (o usar GitHub Desktop).
+
+### Activar GitHub Pages
+
+1. En el repositorio: **Settings → Pages → Build and deployment → Source: GitHub Actions**. El flujo incluido (`.github/workflows/pages.yml`) publica el sitio en cada push a `main`; también puedes ejecutarlo a mano desde **Actions → Publicar en GitHub Pages → Run workflow**.
+2. Si prefieres no usar Actions, elige **Deploy from a branch → `main` / `(root)`**; el archivo `.nojekyll` ya está incluido.
+3. Direcciones resultantes:
+   - Tienda: `https://<tu-usuario>.github.io/<tu-repo>/`
+   - Panel: `https://<tu-usuario>.github.io/<tu-repo>/panel/index.html`
+4. En **Supabase → Authentication → URL Configuration**, agrega la dirección de GitHub Pages en *Site URL* y *Redirect URLs* (necesario para enlaces de recuperación de contraseña o confirmación por correo).
+5. En **Supabase → SQL Editor**, ejecuta los scripts de `panel/database/` que correspondan a tu proyecto (por ejemplo `vendedores-ubicacion.sql`, `inventario-movimientos.sql`, `catalogo-audios.sql`, `cierres-caja-notas.sql`, etc.). Son idempotentes y se pueden volver a ejecutar.
+
+### Comprobación local
+
+```bash
+npm test                       # pruebas de la impresora P15
+python -m http.server 8080     # abre http://localhost:8080/
+```
+
+El panel queda en `http://localhost:8080/panel/index.html`.
+

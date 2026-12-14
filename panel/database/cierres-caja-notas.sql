@@ -20,14 +20,14 @@ drop policy if exists "Administradores pueden crear notas de cierre"
   on public.cierres_caja_notas;
 create policy "Administradores pueden crear notas de cierre"
   on public.cierres_caja_notas for insert to authenticated
-  with check (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com'));
+  with check (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com', 'habibi@alpha.com'));
 
 drop policy if exists "Administradores pueden editar notas de cierre"
   on public.cierres_caja_notas;
 create policy "Administradores pueden editar notas de cierre"
   on public.cierres_caja_notas for update to authenticated
-  using (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com'))
-  with check (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com'));
+  using (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com', 'habibi@alpha.com'))
+  with check (lower(auth.jwt() ->> 'email') in ('diego@alpha.com', 'luis@alpha.com', 'mau@alpha.com', 'habibi@alpha.com'));
 
 grant select on public.cierres_caja_notas to authenticated;
 grant insert, update on public.cierres_caja_notas to authenticated;

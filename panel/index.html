@@ -152,7 +152,9 @@
             <option value="Decant Vacío">Decant vacío</option>
           </select>
 
-          <div class="pos-subtitulo">📍 Punto de venta (de aquí se descuenta el stock)</div>
+          <div class="pos-subtitulo">📍 Mi punto de trabajo de hoy</div>
+          <p class="pos-punto-ayuda">Elige en qué punto vas a trabajar hoy. Puedes cambiarlo cuando quieras: el stock, las ventas y la caja se registran desde el punto que elijas.</p>
+          <div id="selectorMiPuntoTrabajo" class="punto-trabajo-chips" role="group" aria-label="Elegir mi punto de trabajo de hoy"></div>
           <p id="posUbicacionBloqueo" class="pos-ubicacion-bloqueo hidden" role="status"></p>
           <div id="resumenInventarioVenta" class="invv-resumen"></div>
           <select id="vtaCanal" class="pos-hidden">
@@ -336,13 +338,8 @@
             </div>
 
             <div id="grpUbicacionStock" class="form-group">
-              <label>Ubicación del stock</label>
-              <select id="stkUbicacion">
-                <option value="Tienda Local">Tienda Local</option>
-                <option value="Alpha Móvil 1">Alpha Móvil 1</option>
-                <option value="Alpha Móvil 2">Alpha Móvil 2</option>
-                <option value="Barbería">Barbería</option>
-              </select>
+              <label>Ubicación inicial</label>
+              <div id="infoUbicacionStock" class="inventory-create-ubicacion">🏬 Tienda Local <span>Todo producto nuevo entra aquí automáticamente. Al guardar podrás abastecer los carros.</span></div>
             </div>
 
             <div id="grpPreciosDecant" class="form-group">
@@ -609,25 +606,27 @@
 
         <section id="panelAsignacion" class="asis-asignacion hidden">
           <div class="asis-asignacion-head">
-            <h4>👥 Asignar ubicación a trabajadores</h4>
-            <p>El trabajador solo podrá vender desde el punto de venta asignado. Así se evita que registre ventas del carro o local equivocado.</p>
-          </div>
-          <div class="asis-asignacion-form">
-            <div><label for="asignarCorreo">Correo del trabajador</label><input type="email" id="asignarCorreo" placeholder="luis@alpha.com" list="listaCorreosTrabajadores" autocomplete="off"><datalist id="listaCorreosTrabajadores"></datalist></div>
-            <div><label for="asignarUbicacion">Ubicación donde trabajará</label><select id="asignarUbicacion"><option value="Tienda Local">Tienda Local</option><option value="Alpha Móvil 1">Alpha Móvil 1</option><option value="Alpha Móvil 2">Alpha Móvil 2</option><option value="Barbería">Barbería</option></select></div>
-            <div class="asis-asignacion-botones">
-              <button type="button" id="btnGuardarAsignacion" onclick="guardarAsignacionTrabajador()">💾 Guardar asignación</button>
-              <button type="button" class="btn-sec" onclick="quitarAsignacionTrabajador()">🗑️ Quitar asignación</button>
-              <button type="button" class="btn-sec" onclick="cargarAsignaciones()">🔄 Actualizar</button>
-            </div>
+            <h4>🗺️ Puntos de trabajo del equipo</h4>
+            <p>Ahora cada trabajador elige su propio punto de trabajo del día desde su cuenta. Aquí ves el último punto que eligió cada uno; ya no hace falta asignarlo desde administración.</p>
           </div>
           <div id="listaAsignaciones" class="asis-asignaciones-lista"></div>
+          <div class="asis-asignacion-botones" style="margin-top:10px;">
+            <button type="button" class="btn-sec" onclick="cargarAsignaciones()">🔄 Actualizar</button>
+          </div>
 
           <div class="asis-usuarios">
             <h4>👥 Usuarios registrados</h4>
-            <p>Desde aquí puedes ver el perfil de cada vendedor y asignarle su centro de trabajo.</p>
+            <p>Cada vendedor elige su punto de trabajo; aquí puedes ver su perfil y el último punto que registró.</p>
             <div id="listaUsuariosAdmin" class="asis-usuarios-lista"></div>
           </div>
+        </section>
+
+        <section class="punto-trabajo-card">
+          <div class="punto-trabajo-head">
+            <h4>📍 Mi punto de trabajo de hoy</h4>
+            <p>Elige dónde trabajas hoy. Se guarda para el día de hoy y puedes cambiarlo antes de marcar tu entrada o al vender.</p>
+          </div>
+          <div id="puntoTrabajoAsistencia" class="punto-trabajo-chips" role="group" aria-label="Elegir mi punto de trabajo de hoy"></div>
         </section>
 
         <div class="asis-jornada">
@@ -832,6 +831,23 @@
         <div class="traslado-acciones">
           <button type="button" class="btn-sec" onclick="cerrarModalTrasladoStock()">Cancelar</button>
           <button type="button" id="btnConfirmarTraslado" onclick="confirmarTrasladoPerfume()" disabled>Confirmar traslado</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modalAbastecerProducto" class="modal-overlay hidden" onclick="if(event.target === this) cerrarModalAbastecerProducto()">
+      <div class="modal-content traslado-modal abastecer-modal" role="dialog" aria-modal="true" aria-labelledby="abastecerTitulo">
+        <button type="button" class="traslado-cerrar" aria-label="Cerrar" onclick="cerrarModalAbastecerProducto()">×</button>
+        <div class="traslado-icono">🚚</div>
+        <p class="traslado-etiqueta">PRODUCTO REGISTRADO</p>
+        <h3 id="abastecerTitulo">Abastecer los carros</h3>
+        <p id="abastecerNombre" class="traslado-nombre"></p>
+        <p class="abastecer-ayuda">El producto quedó guardado en <strong>Tienda Local</strong> con <strong id="abastecerStockTotal">0</strong> unidades. Indica cuántas quieres enviar a cada carro; lo que no envíes se queda en la tienda.</p>
+        <div id="abastecerDestinos" class="abastecer-destinos"></div>
+        <p id="abastecerResumen" class="abastecer-resumen" role="status"></p>
+        <div class="traslado-acciones">
+          <button type="button" class="btn-sec" onclick="cerrarModalAbastecerProducto()">Dejar todo en Local</button>
+          <button type="button" id="btnConfirmarAbastecer" onclick="confirmarAbastecerProducto()" disabled>Abastecer carros</button>
         </div>
       </div>
     </div>
